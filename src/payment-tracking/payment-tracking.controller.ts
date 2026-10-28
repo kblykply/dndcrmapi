@@ -26,6 +26,11 @@ export class PaymentTrackingController {
   ) {
     return this.payments.list(req.user, query);
   }
+  @Get(':key/statement')
+  @Header('Cache-Control', 'private, no-store')
+  statement(@Param('key') key: string) {
+    return this.payments.statement(key);
+  }
   @Get(':key')
   @Header('Cache-Control', 'private, no-store')
   detail(

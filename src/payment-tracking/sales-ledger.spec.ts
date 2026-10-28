@@ -49,6 +49,7 @@ function item(index: number, reps: string[]): PaymentSourceCase {
     unitNames: [],
     projects: [],
     representatives: reps,
+    unallocatedCredit: { status: 'clear', recordCount: 0 },
     brokers: [],
     invoiceDates: [],
     authorization: { codes: [], status: 'matched', hasBlank: true },
@@ -396,6 +397,18 @@ describe('sales ledger isolation', () => {
     expect(prisma.salesLedgerRepresentative.findMany).toHaveBeenCalled();
     expect(result.canAssignFollowup).toBe(true);
   });
+  it.each(['blocked', 'unavailable', 'missing'])('prevents manager assignment when closure status is %s', async (status) => {
+    const { ledger, src, transaction } = assignmentService();
+    const data = source();
+    data.cases[4].unallocatedCredit = status === 'missing' ? undefined : {
+      status: status as 'blocked' | 'unavailable', recordCount: status === 'blocked' ? 2 : null,
+    };
+    src.snapshot.mockResolvedValue(data);
+    await expect(ledger.assignFollowup({ id: 'manager', role: 'MANAGER' }, data.cases[4].key,
+      { userId: 'bob', expectedVersion: 0 })).rejects.toBeInstanceOf(ConflictException);
+    expect(transaction).not.toHaveBeenCalled();
+    expect(src.snapshot).toHaveBeenCalledWith(true);
+  });
   it('allows unassignment with version checking and retains an audit record', async () => {
     const { ledger, tx } = assignmentService();
     tx.salesLedgerAssignment.findUnique.mockResolvedValue({
@@ -591,6 +604,19 @@ describe('sales ledger isolation', () => {
       ledger.detail(bob, source().cases[1].key),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(payments.describe).not.toHaveBeenCalled();
+  });
+  it('enforces ownership and closure restrictions for the sales statement endpoint', async () => {
+    const { ledger, src, payments } = service();
+    const data = source();
+    data.cases[0].unallocatedCredit = { status: 'blocked', recordCount: 1 };
+    src.snapshot.mockResolvedValue(data);
+    await expect(ledger.statement(bob, data.cases[0].key)).rejects.toMatchObject({ response: { code: 'PAYMENT_UNALLOCATED_CREDIT' } });
+    await expect(ledger.statement(bob, data.cases[1].key)).rejects.toBeInstanceOf(NotFoundException);
+    expect(payments.describe).not.toHaveBeenCalled();
+    data.cases[0].unallocatedCredit = { status: 'clear', recordCount: 0 };
+    await ledger.statement(bob, data.cases[0].key);
+    expect(src.snapshot).toHaveBeenCalledWith(true);
+    expect(payments.describe.mock.calls[0][0].cases).toHaveLength(1);
   });
   it('limits the portfolio before detail and statement rendering, including shared customer/unit cases', async () => {
     const { ledger, payments } = service();

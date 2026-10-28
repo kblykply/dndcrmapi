@@ -1,3 +1,4 @@
+import { FinanceSyncController } from '../finance-sync/finance-sync.controller';
 import { PaymentTrackingContactService } from './payment-tracking-contact.service';
 import {
   SalesLedgerController,
@@ -20,6 +21,7 @@ import { PaymentCollectionReportService } from './payment-collection-report.serv
 @Module({
   imports: [LogoDatabaseModule],
   controllers: [
+    FinanceSyncController,
     SalesLedgerController,
     SalesLedgerMappingsController,
     PaymentTrackingController,

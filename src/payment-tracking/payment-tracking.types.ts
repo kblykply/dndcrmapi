@@ -62,6 +62,7 @@ export interface PaymentInvoiceOk {
   hasBlank: boolean;
 }
 export interface PaymentSourceCase {
+  unallocatedCredit?: import('./payment-unallocated-credit').UnallocatedCreditStatus;
   followupAssignment?: {
     userId: string | null;
     userName: string | null;
@@ -102,10 +103,12 @@ export interface PaymentSourceCase {
   installments: PaymentInstallment[];
 }
 export interface PaymentSourceSnapshot {
+  unallocatedCreditSource?: { status: 'available' | 'unavailable'; recordCount: number | null };
   database: 'LOGO_DND';
   view: 'L_223_ODEME_PLANI';
   generatedAt: string;
   importedAt?: string | null;
+  sourceBatchId?: string | null;
   asOf: string;
   recordCount: number;
   cases: PaymentSourceCase[];

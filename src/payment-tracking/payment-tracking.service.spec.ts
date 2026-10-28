@@ -55,6 +55,7 @@ function sourceCase(
   };
   return {
     key: paymentTrackingCaseKey(identity),
+    unallocatedCredit: { status: 'clear', recordCount: 0 },
     identity,
     customerName: `Synthetic ${index}`,
     unitName: `Unit ${index}`,
@@ -568,6 +569,36 @@ describe('PaymentTrackingService with source/store/contact mocks', () => {
     );
   });
 
+  it.each(['blocked', 'unavailable', 'missing'])('blocks statements and all account actions when closure status is %s, including stale clients', async (status) => {
+    item.unallocatedCredit = status === 'missing' ? undefined : { status: status as 'blocked' | 'unavailable', recordCount: status === 'blocked' ? 1 : null };
+    await expect(service.statement(item.key)).rejects.toBeInstanceOf(ConflictException);
+    for (const channel of ['email', 'whatsapp']) {
+      await expect(service.action(item.key, {
+        type: 'message_draft', expectedVersion: 0, messageId: '12345678-1234-4123-8123-123456789012',
+        channel, recipient: channel === 'email' ? 'test@example.com' : '+905331234567', subject: 'Statement', body: 'Please review',
+      }, actor)).rejects.toBeInstanceOf(ConflictException);
+    }
+    await expect(service.action(item.key, { type: 'message_sent', expectedVersion: 0, messageId: '12345678-1234-4123-8123-123456789012', body: '' }, actor)).rejects.toBeInstanceOf(ConflictException);
+    expect(store.apply).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledWith(true);
+    for (const action of [
+      { type: 'note', body: 'Finance reviewing allocation' },
+      { type: 'contact', channel: 'phone', body: 'Call note' },
+      { type: 'contact', channel: 'email', body: 'Email note' },
+      { type: 'contact', channel: 'whatsapp', body: 'Message note' },
+      { type: 'defer', trackingDate: '2027-01-01', body: 'Defer' },
+      { type: 'reset', body: 'Reset' },
+      { type: 'assign', assigneeId: actor.id },
+      { type: 'priority', priority: 'high' },
+    ]) {
+      await expect(service.action(item.key, { ...action, expectedVersion: 0 }, actor)).rejects.toBeInstanceOf(ConflictException);
+    }
+    expect(store.apply).not.toHaveBeenCalled();
+  });
+  it('permits a statement again after closure is confirmed clear', async () => {
+    expect((await service.statement(item.key)).item.key).toBe(item.key);
+    expect(read).toHaveBeenCalledWith(true);
+  });
   it('returns CRM-enriched contact in the shared case detail without altering the Logo source', async () => {
     crmRead.mockResolvedValue([
       {

@@ -1,3 +1,4 @@
+import { assertCustomerCommunicationAllowed } from './payment-unallocated-credit';
 import {
   BadRequestException,
   ConflictException,
@@ -174,6 +175,13 @@ export class SalesLedgerService {
     );
     return this.detail(actor, key);
   }
+  async statement(actor: PaymentActor, key: string) {
+    const snapshot = await this.scoped(actor, await this.source.snapshot(true));
+    const item = snapshot.cases.find((entry) => entry.key === key);
+    if (!item) throw new NotFoundException('Cari bulunamadı veya bu cariye erişiminiz yok.');
+    assertCustomerCommunicationAllowed(item);
+    return this.payments.describe(snapshot, item, true);
+  }
   async assignFollowup(actor: PaymentActor, caseKey: string, input: unknown) {
     if (!['ADMIN', 'MANAGER'].includes(actor.role))
       throw new ForbiddenException(
@@ -199,6 +207,7 @@ export class SalesLedgerService {
       throw new NotFoundException(
         'Cari bulunamadı veya bu cariye erişiminiz yok.',
       );
+    assertCustomerCommunicationAllowed(item);
     const key = salesLedgerAccountKey(item.identity);
     if (!key)
       throw new BadRequestException(

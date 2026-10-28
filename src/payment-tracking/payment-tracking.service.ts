@@ -1,3 +1,4 @@
+import { assertCustomerCommunicationAllowed } from './payment-unallocated-credit';
 import {
   isMessageAction,
   validateMessageAction,
@@ -978,6 +979,12 @@ export class PaymentTrackingService {
     return { states, history, assignees };
   }
 
+  async statement(key: string) {
+    const detail = await this.detail(key, { refresh: 'true' });
+    assertCustomerCommunicationAllowed(detail.item);
+    return detail;
+  }
+
   async describe(
     snapshot: PaymentSourceSnapshot,
     item: PaymentSourceCase,
@@ -1067,6 +1074,7 @@ export class PaymentTrackingService {
       invalid(
         item.trackingIssue || 'Kaynak kimliği takip kaydı için yeterli değil.',
       );
+    assertCustomerCommunicationAllowed(item);
     if (action.type === 'defer') {
       if (
         item.outstanding === null ||

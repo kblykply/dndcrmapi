@@ -1,4 +1,4 @@
-# One-time finance source in Supabase
+# Finance source snapshots in Supabase
 
 Payment Tracking and Collection Report default to a private Supabase read model.
 No Logo connection is used by these modules unless `PAYMENT_SOURCE_MODE=logo` is
@@ -20,15 +20,14 @@ npx ts-node scripts/import-payment-snapshot.ts
 ```
 
 The importer reads and audits Logo, checks complete invoice attributes, verifies
-JSON round-trip case equivalence, then creates only the two dedicated tables and
-activates all datasets in one PostgreSQL transaction. It does not apply unrelated
-pending migrations. After first provisioning, register this migration using:
+JSON round-trip case equivalence, then activates all datasets in one PostgreSQL transaction. It does not apply unrelated
+pending migrations. For an installation where the original tables were provisioned manually, register their migration using:
 
 ```
 npx prisma migrate resolve --applied 20261009010000_payment_source_snapshot
 ```
 
-This is a one-time copy, not synchronization. Logo changes, payments and deletions
+Snapshots can now be refreshed by authorized CRM requests through the separate Ubuntu worker; see [finance-sync.md](finance-sync.md). Without that worker, this remains a manual copy. Logo changes, payments and deletions
 after import are not reflected until another explicit import. UI shows importedAt
 separately from the latest Supabase read time. Aging is recalculated for the current
 day; monetary balances stay those of the imported source. Workflow changes continue

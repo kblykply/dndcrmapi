@@ -1,3 +1,4 @@
+import { readUnallocatedCredits } from './payment-unallocated-credit';
 import {
   Injectable,
   OnApplicationBootstrap,
@@ -92,6 +93,9 @@ function selection(columns: Record<string, { column: string }>): string {
     .map(([alias, field]) => `[v].[${field.column}] AS [${alias}]`)
     .join(', ');
 }
+// Keep this query stable: existing deployed readers use its fingerprint to read
+// invoice attributes from the Supabase snapshot.
+export const PAYMENT_ATTRIBUTE_QUERY = `WITH [raw] AS (SELECT TOP (${SOURCE_ROW_LIMIT + 1}) ${selection(AUTHORIZATION_COLUMNS)} FROM ${AUTHORIZATION_QUALIFIED_NAME} AS [v]) SELECT ${Object.keys(AUTHORIZATION_COLUMNS).map((alias) => `[${alias}]`).join(', ')}, CONVERT(int, COUNT_BIG(*)) AS [RAW_COUNT] FROM [raw] GROUP BY ${Object.keys(AUTHORIZATION_COLUMNS).map((alias) => `[${alias}]`).join(', ')}, ${Object.entries(AUTHORIZATION_COLUMNS).filter(([, field]) => field.kind === 'text').map(([alias]) => `CONVERT(varbinary(max), [${alias}])`).join(', ')}`;
 type NormalizedRow = PaymentInstallment & {
   incomplete: boolean;
   overdueAmount: number | null;
@@ -415,6 +419,15 @@ export class PaymentTrackingSourceService
   }
 
   async snapshot(forceFresh = false): Promise<PaymentSourceSnapshot> {
+    const versioned = this.database as LogoDatabaseService & { currentBatchId?: () => Promise<string | null> };
+    if (versioned.currentBatchId && this.cached) {
+      const version = await versioned.currentBatchId();
+      if (version && this.cached.value.sourceBatchId !== version) {
+        // Finish any old read before starting the newly activated batch.
+        if (this.loading) await this.loading.catch(() => undefined);
+        if (this.cached?.value.sourceBatchId !== version) this.cached = null;
+      }
+    }
     const now = Date.now();
     this.lastUserReadAt = now;
     this.scheduleBackgroundRefresh();
@@ -466,7 +479,10 @@ export class PaymentTrackingSourceService
   private refresh(): Promise<PaymentSourceSnapshot> {
     if (this.loading) return this.loading;
     this.clearBackgroundTimer();
-    const pending = this.readSnapshot()
+    const versioned = this.database as LogoDatabaseService & { withSnapshot?: <T>(read: () => Promise<T>) => Promise<T> };
+    const pending = (versioned.withSnapshot
+      ? versioned.withSnapshot(() => this.readSnapshot())
+      : this.readSnapshot())
       .then(
         (value) => {
           this.cached = {
@@ -530,14 +546,17 @@ export class PaymentTrackingSourceService
   private async readSnapshot(): Promise<PaymentSourceSnapshot> {
     // Money stays in the verified VIEW. The independent aggregate audit blocks
     // duplicate/cancelled source components without changing its KDV selection.
-    const [financialResult, authorizationResult, auditResult] =
+    const [financialResult, authorizationResult, auditResult, unallocatedResult] =
       await Promise.allSettled([
         this.readFinancialRows(),
         this.readAuthorization(),
         readPaymentSourceAudit(this.database),
+        readUnallocatedCredits(this.database),
       ]);
     if (auditResult.status === 'rejected') throw auditResult.reason;
     const audit = auditResult.value;
+    const unallocated = unallocatedResult.status === 'fulfilled' ? unallocatedResult.value
+      : { status: 'unavailable' as const, recordCount: null, byCustomer: new Map<string, number>() };
     const authorization: AuthorizationRead =
       authorizationResult.status === 'fulfilled'
         ? authorizationResult.value
@@ -632,6 +651,13 @@ export class PaymentTrackingSourceService
         );
         return {
           ...item,
+          unallocatedCredit: {
+            status: unallocated.status !== 'available' || !item.identity.customerCode?.trim()
+              ? 'unavailable' as const
+              : unallocated.byCustomer.has(item.identity.customerCode.trim()) ? 'blocked' as const : 'clear' as const,
+            recordCount: unallocated.status === 'available' && item.identity.customerCode?.trim()
+              ? unallocated.byCustomer.get(item.identity.customerCode.trim()) ?? 0 : null,
+          },
           sourceReview:
             audit.reviews.get(sourceAuditIdentity(item.identity)) ?? null,
         };
@@ -639,8 +665,10 @@ export class PaymentTrackingSourceService
       .sort((a, b) => compareText(a.key, b.key));
     return {
       database: SOURCE_DATABASE,
+      unallocatedCreditSource: { status: unallocated.status, recordCount: unallocated.recordCount },
       view: SOURCE_VIEW,
       generatedAt: readAt.toISOString(),
+      sourceBatchId: (this.database as LogoDatabaseService & { sourceBatchId?: string | null }).sourceBatchId ?? null,
       importedAt: (this.database as LogoDatabaseService & { importedAt?: string | null }).importedAt ?? null,
       asOf: today,
       recordCount: rows.length,
@@ -736,17 +764,10 @@ export class PaymentTrackingSourceService
         )
       )
         return { available: false, byCase: new Map() };
-      const aliases = Object.keys(AUTHORIZATION_COLUMNS)
-        .map((alias) => `[${alias}]`)
-        .join(', ');
-      const exactTextGroups = Object.entries(AUTHORIZATION_COLUMNS)
-        .filter(([, field]) => field.kind === 'text')
-        .map(([alias]) => `CONVERT(varbinary(max), [${alias}])`)
-        .join(', ');
       // Bound raw rows before grouping; binary keys preserve case and trailing spaces.
       // The cap also makes the bigint count safe to return as a SQL int / JS number.
       const rows = await this.database.query<AuthorizationRow>(
-        `WITH [raw] AS (SELECT TOP (${SOURCE_ROW_LIMIT + 1}) ${selection(AUTHORIZATION_COLUMNS)} FROM ${AUTHORIZATION_QUALIFIED_NAME} AS [v]) SELECT ${aliases}, CONVERT(int, COUNT_BIG(*)) AS [RAW_COUNT] FROM [raw] GROUP BY ${aliases}, ${exactTextGroups}`,
+        PAYMENT_ATTRIBUTE_QUERY,
       );
       if (rows.length > SOURCE_ROW_LIMIT)
         return { available: false, byCase: new Map() };

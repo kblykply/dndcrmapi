@@ -188,6 +188,7 @@ describe('PaymentTrackingSourceService', () => {
   let query: jest.Mock;
   let authorizationQuery: jest.Mock;
   let auditQuery: jest.Mock;
+  let closureQuery: jest.Mock;
   let requireView: jest.Mock;
   let service: PaymentTrackingSourceService;
   beforeEach(() => {
@@ -195,6 +196,7 @@ describe('PaymentTrackingSourceService', () => {
     query = jest.fn().mockResolvedValue([row()]);
     authorizationQuery = jest.fn().mockResolvedValue([authorizationRow()]);
     auditQuery = jest.fn().mockResolvedValue([auditRow()]);
+    closureQuery = jest.fn().mockResolvedValue([]);
     requireView = jest
       .fn()
       .mockImplementation((name: string) =>
@@ -203,7 +205,7 @@ describe('PaymentTrackingSourceService', () => {
     service = new PaymentTrackingSourceService(
       {
         query: (statement: string) =>
-          (statement.startsWith('WITH PaymentAuditEligible')
+          (statement.includes('L_223_KAPATMA_YAPILMAYAN') ? closureQuery(statement) : statement.startsWith('WITH PaymentAuditEligible')
             ? auditQuery(statement)
             : statement.includes('FROM [LOGO_DND].[dbo].[L_223_FATURA_VADE]')
               ? authorizationQuery(statement)
@@ -215,6 +217,40 @@ describe('PaymentTrackingSourceService', () => {
   afterEach(() => {
     service.onModuleDestroy();
     jest.useRealTimers();
+  });
+
+  it('blocks all units and currencies of a customer without changing financial amounts', async () => {
+    query.mockResolvedValue([row(), row({ DAIRE: 'OTHER-UNIT', DVZ: 'USD' }), row({ CARIKODU: 'OTHER-CUSTOMER' })]);
+    closureQuery.mockResolvedValue([{ customerCode: 'C-7' }, { customerCode: ' C-7 ' }]);
+    const result = await service.snapshot(true);
+    expect(result.cases.filter(c => c.identity.customerCode === 'C-7').map(c => c.unallocatedCredit))
+      .toEqual([{ status: 'blocked', recordCount: 2 }, { status: 'blocked', recordCount: 2 }]);
+    expect(result.cases.find(c => c.identity.customerCode === 'OTHER-CUSTOMER')?.unallocatedCredit)
+      .toEqual({ status: 'clear', recordCount: 0 });
+    expect(result.cases.every(c => c.outstanding === 80)).toBe(true);
+    closureQuery.mockResolvedValue([]);
+    expect((await service.snapshot(true)).cases.every(c => c.unallocatedCredit?.status === 'clear')).toBe(true);
+  });
+  it.each(['missing', 'malformed', 'overflow'])('fails closed when the closure dataset is %s', async (mode) => {
+    if (mode === 'missing') closureQuery.mockRejectedValue(new Error('dataset missing'));
+    else closureQuery.mockResolvedValue(mode === 'overflow' ? Array.from({ length: 25001 }, () => ({ customerCode: 'C-7' })) : [{ customerCode: null }]);
+    const result = await service.snapshot(true);
+    expect(result.cases[0].unallocatedCredit?.status).toBe('unavailable');
+    expect(result.cases[0].outstanding).toBe(80);
+  });
+
+  it('reloads immediately when another worker activates a new batch, before cache TTL', async () => {
+    const database = (service as any).database;
+    database.sourceBatchId = 'batch-one';
+    database.currentBatchId = jest.fn(async () => database.sourceBatchId);
+    const first = await service.snapshot();
+    expect(first.sourceBatchId).toBe('batch-one');
+    database.sourceBatchId = 'batch-two';
+    query.mockResolvedValue([row({ TOPLAMODENEN: 60 })]);
+    const next = await service.snapshot();
+    expect(next.sourceBatchId).toBe('batch-two');
+    expect(next.cases[0].outstanding).not.toBe(first.cases[0].outstanding);
+    expect(query).toHaveBeenCalledTimes(2);
   });
 
   it('shares the audit with the cached snapshot instead of querying per reader', async () => {

@@ -59,6 +59,7 @@ function item(
     nextDueDate: null,
     overdueDays: outstanding > 0 ? 1 : 0,
     canTrack: true,
+    unallocatedCredit: { status: 'clear', recordCount: 0 },
     trackingIssue: null,
     installments: [
       {

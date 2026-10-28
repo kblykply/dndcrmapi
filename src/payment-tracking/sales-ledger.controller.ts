@@ -37,6 +37,11 @@ export class SalesLedgerController {
   ) {
     return this.ledger.list(req.user, query, true);
   }
+  @Get(':key/statement')
+  @Header('Cache-Control', 'private, no-store')
+  statement(@Req() req: { user: PaymentActor }, @Param('key') key: string) {
+    return this.ledger.statement(req.user, key);
+  }
   @Get(':key')
   @Header('Cache-Control', 'private, no-store')
   detail(@Req() req: { user: PaymentActor }, @Param('key') key: string) {
