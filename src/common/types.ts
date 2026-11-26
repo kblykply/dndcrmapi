@@ -6,6 +6,7 @@ export const ROLES = [
   "AFTERSALES",
   "ACCOUNTING",
   "PREVIEW",
+  "AGENCY_ENTRY",
 ] as const;
 export type Role = (typeof ROLES)[number];
 

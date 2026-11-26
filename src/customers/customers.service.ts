@@ -712,6 +712,7 @@ export class CustomersService {
         type: dto.type || 'POTENTIAL',
         agencyId,
         ownerId,
+        createdById: user.id,
 
         language: this.cleanStr(dto.language),
         nationality: location.nationality,

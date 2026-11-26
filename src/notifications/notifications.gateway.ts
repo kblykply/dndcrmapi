@@ -9,6 +9,7 @@ import {
 } from "@nestjs/websockets";
 import { JwtService } from "@nestjs/jwt";
 import type { Server, Socket } from "socket.io";
+import { PrismaService } from '../prisma/prisma.service';
 
 @WebSocketGateway({
   cors: {
@@ -22,7 +23,7 @@ export class NotificationsGateway
   @WebSocketServer()
   server!: Server;
 
-  constructor(private jwtService: JwtService) {}
+  constructor(private jwtService: JwtService, private prisma: PrismaService) {}
 
   private getUserRoom(userId: string) {
     return `user:${userId}`;
@@ -51,6 +52,9 @@ export class NotificationsGateway
         client.disconnect();
         return;
       }
+
+      const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { isActive: true, role: true } });
+      if (!user?.isActive || user.role === 'AGENCY_ENTRY') { client.disconnect(); return; }
 
       client.data.userId = userId;
       await client.join(this.getUserRoom(userId));
@@ -83,27 +87,33 @@ export class NotificationsGateway
   }
 
   emitNotificationToUser(userId: string, notification: any) {
-    this.server
-      .to(this.getUserRoom(userId))
-      .emit("notification:new", notification);
+    return this.emitAllowed(userId, 'notification:new', notification);
   }
 
   emitUnreadCount(userId: string, unread: number) {
-    this.server
-      .to(this.getUserRoom(userId))
-      .emit("notification:unread-count", { unread });
+    return this.emitAllowed(userId, 'notification:unread-count', { unread });
   }
 
   emitNotificationRead(userId: string, notificationId: string) {
-    this.server
-      .to(this.getUserRoom(userId))
-      .emit("notification:read", { id: notificationId });
+    return this.emitAllowed(userId, 'notification:read', { id: notificationId });
   }
 
   emitNotificationDeleted(userId: string, notificationId: string) {
-    this.server
-      .to(this.getUserRoom(userId))
-      .emit("notification:deleted", { id: notificationId });
+    return this.emitAllowed(userId, 'notification:deleted', { id: notificationId });
+  }
+
+  private async emitAllowed(userId: string, event: string, payload: unknown) {
+    try {
+      // Recheck passive sockets too: a role may have changed since connection.
+      const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { isActive: true, role: true } });
+      if (!user?.isActive || user.role === 'AGENCY_ENTRY') {
+        this.server?.in(this.getUserRoom(userId)).disconnectSockets(true);
+        return;
+      }
+      this.server?.to(this.getUserRoom(userId)).emit(event, payload);
+    } catch {
+      // Live delivery is best effort. Persisted notifications remain available to authorized users.
+    }
   }
 
   private extractBearer(authorization?: string | string[]) {

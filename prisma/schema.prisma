@@ -37,6 +37,7 @@ enum Role {
   AFTERSALES
   ACCOUNTING
   PREVIEW
+  AGENCY_ENTRY
 }
 
 enum LeadStatus {
@@ -101,6 +102,10 @@ model User {
   managerId String?
   manager   User?   @relation("ManagerToReps", fields: [managerId], references: [id])
   reps      User[]  @relation("ManagerToReps")
+
+  entryAgencyId String?
+  entryAgency Agency? @relation("AgencyEntryUsers", fields: [entryAgencyId], references: [id], onDelete: SetNull)
+  customersCreated Customer[] @relation("CustomerCreator")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -191,6 +196,7 @@ model User {
 
   @@index([role])
   @@index([isActive])
+  @@index([entryAgencyId])
 }
 
 model Lead {
@@ -430,6 +436,7 @@ model Agency {
   agencyTasks     AgencyTask[]
   presentations   Presentation[]
   agentWheelSpins AgentWheelSpin[]
+  entryUsers User[] @relation("AgencyEntryUsers")
 }
 
 model AgencySalesHistory {
@@ -558,6 +565,9 @@ model Customer {
   agencyId String?
   agency   Agency? @relation(fields: [agencyId], references: [id])
 
+  createdById String?
+  createdBy User? @relation("CustomerCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
   ownerId      String?
   owner        User?                  @relation("CustomerOwner", fields: [ownerId], references: [id])
   ownerHistory CustomerOwnerHistory[]
@@ -590,6 +600,7 @@ model Customer {
 
   @@unique([oldCustomerCode])
   @@index([identityNumber])
+  @@index([createdById, agencyId, createdAt])
 }
 
 model CustomerOwnerHistory {

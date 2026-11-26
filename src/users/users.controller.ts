@@ -25,6 +25,7 @@ type CreateUserDto = {
   password: string;
   role: Role;
   managerId?: string | null;
+  entryAgencyId?: string | null;
 };
 
 type UpdateUserDto = {
@@ -34,6 +35,7 @@ type UpdateUserDto = {
   role?: Role;
   managerId?: string | null;
   isActive?: boolean;
+  entryAgencyId?: string | null;
 };
 
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -52,6 +54,24 @@ export class UsersController {
     return role as Role;
   }
 
+  private async validateEntryAgency(role: Role, agencyId: unknown) {
+    if (role !== 'AGENCY_ENTRY') return null;
+    if (typeof agencyId !== 'string' || !agencyId.trim())
+      throw new BadRequestException('An agency is required for the agency entry role');
+    const agency = await this.prisma.agency.findUnique({ where: { id: agencyId.trim() }, select: { id: true } });
+    if (!agency) throw new BadRequestException('Selected agency not found');
+    return agency.id;
+  }
+
+  @Get('entry-agencies')
+  @Roles('ADMIN')
+  entryAgencies(@Query('q') q?: string) {
+    return this.prisma.agency.findMany({
+      where: q?.trim() ? { name: { contains: q.trim().slice(0, 100), mode: 'insensitive' } } : {},
+      select: { id: true, name: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 100,
+    });
+  }
+
   @Get()
   async list(@Query("role") role?: Role, @Query("all") all?: string) {
     const where: any = {};
@@ -67,6 +87,8 @@ export class UsersController {
         email: true,
         role: true,
         managerId: true,
+        entryAgencyId: true,
+        entryAgency: { select: { id: true, name: true } },
         isActive: true,
         avatarUrl: true,
         createdAt: true,
@@ -87,6 +109,8 @@ export class UsersController {
         email: true,
         role: true,
         managerId: true,
+        entryAgencyId: true,
+        entryAgency: { select: { id: true, name: true } },
         isActive: true,
         avatarUrl: true,
         createdAt: true,
@@ -115,6 +139,7 @@ export class UsersController {
       throw new BadRequestException("Password must be at least 8 characters");
     }
     if (!role) throw new BadRequestException("Role is required");
+    const entryAgencyId = await this.validateEntryAgency(role, body.entryAgencyId);
 
     const existing = await this.prisma.user.findUnique({
       where: { email },
@@ -150,6 +175,7 @@ export class UsersController {
         passwordHash,
         isActive: true,
         managerId,
+        entryAgencyId,
       },
       select: {
         id: true,
@@ -157,6 +183,7 @@ export class UsersController {
         email: true,
         role: true,
         managerId: true,
+        entryAgencyId: true,
         isActive: true,
         avatarUrl: true,
         createdAt: true,
@@ -168,6 +195,11 @@ export class UsersController {
   @Roles("ADMIN")
   async update(@Param("id") id: string, @Body() body: UpdateUserDto) {
     const data: any = {};
+
+    const current = await this.prisma.user.findUnique({ where: { id }, select: { role: true, entryAgencyId: true } });
+    if (!current) throw new BadRequestException('User not found');
+    const nextRole = this.normalizeRole(body.role) || current.role;
+    data.entryAgencyId = await this.validateEntryAgency(nextRole, 'entryAgencyId' in body ? body.entryAgencyId : current.entryAgencyId);
 
     if (typeof body.name === "string") data.name = body.name.trim();
     if (typeof body.email === "string") data.email = body.email.trim().toLowerCase();

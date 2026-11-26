@@ -31,6 +31,7 @@ import { ItSupportModule } from './it-support/it-support.module';
 import { PaymentTrackingModule } from './payment-tracking/payment-tracking.module';
 
 import { ConstructionModule } from './construction/construction.module';
+import { AgencyEntryModule } from './agency-entry/agency-entry.module';
 
 @Module({
   imports: [
@@ -63,6 +64,7 @@ import { ConstructionModule } from './construction/construction.module';
     ItSupportModule,
     PaymentTrackingModule,
     ConstructionModule,
+    AgencyEntryModule,
   ],
   controllers: [HealthController],
 })
