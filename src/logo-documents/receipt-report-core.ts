@@ -154,7 +154,7 @@ export function receiptTotals(rows: PaymentReceipt[]) {
   };
 }
 
-export const RECEIPT_WORKER_ID = 'kets-documents-receipts-v1';
+export const RECEIPT_WORKER_ID = 'kets-documents-receipts-v2';
 export function receiptReportKey(identity: {
   customerCode: string;
   currency: string;

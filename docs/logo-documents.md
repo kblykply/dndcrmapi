@@ -1,8 +1,16 @@
 # On-demand Kets PDFs
 
-Both the finance detail and salesperson ledger detail offer a collapsed invoice/receipt panel. Opening it reads only the private metadata catalogue. An explicit catalogue refresh queues one exact customer/unit/currency request. It does not read PDF bytes. Clicking Open PDF queues a single file transfer; cached copies can be opened while the worker is offline. The HTTP API always reapplies the current financial case scope before listing, requesting, polling or issuing a 60-second signed download URL. AGENCY_ENTRY and PREVIEW cannot access either controller.
+Both account detail pages show the receipt ledger immediately, with a PDF icon on
+rows with an accessible attachment and a separate invoice list. Entering the
+page reads the receipt report and a private metadata catalogue. A missing or old
+catalogue is refreshed automatically. Clicking a PDF icon prepares only that
+file. The API checks the current financial case scope on every action.
 
-The source is fixed to LOGO_DND company 223, period 1, and KetsDocPlace. Invoice and incoming bank/cash receipt links use exact Logo GUIDs and PAYTRANS allocations, never customer-name matching. A PDF spanning several units/currencies is visible to sales only when every related case is accessible and every invoice is DND with blank authorization. A bank slip with unallocated/foreign lines is excluded from sales. Invoice dates/amounts and PDF contents are not reconstructed.
+PDF links use Logo movement IDs and exact Kets source GUIDs. Sales retains the
+existing invoice allocation and shared-document checks. Accounting can also
+open PDFs matched directly to the source cash/bank, account or cheque fiche.
+Unallocated ledger movements remain in the receipt list. AGENCY_ENTRY and
+PREVIEW cannot access either controller.
 
 ## Storage and job protocol
 
@@ -10,7 +18,7 @@ The source is fixed to LOGO_DND company 223, period 1, and KetsDocPlace. Invoice
 
 The API creates CATALOGUE and FETCH jobs in LogoDocumentJob. Job keys deduplicate concurrent requests under a PostgreSQL advisory lock. The private worker uses SKIP LOCKED leases, three bounded attempts and a 15-minute request expiry. Only an authorized FETCH request receives a scoped signed upload URL. No Storage administrator key is installed on the worker. Completed jobs remove their upload token. Raw paths, source GUIDs and tokens are not exposed to the browser.
 
-The worker rechecks current Kets metadata before each FETCH, validates the root/relative/real path, source size and PDF header, and records a SHA256 hash after successful upload. Old file identifiers are not silently replaced. No financial business tables are written. Changes to source metadata are picked up by an explicit catalogue refresh.
+The worker rechecks current Kets metadata before each FETCH, validates the root/relative/real path, source size and PDF header, and records a SHA256 hash after successful upload. Old file identifiers are not silently replaced. No financial business tables are written. Changes to source metadata are picked up when the catalogue is refreshed.
 
 ## Deployment
 
@@ -18,7 +26,7 @@ The worker rechecks current Kets metadata before each FETCH, validates the root/
 2. Create the private PDF bucket with the restrictions above using server credentials.
 3. As PostgreSQL administrator, apply deploy/logo-documents-worker-role.sql and provision a random password for crm_logo_documents. This role can access only the four document tables and cannot create queue entries or read CRM users/customers.
 4. Configure the dedicated connection URL, Supabase project URL, CA, existing read-only Logo SQL account and KETS_FILES_ROOT. No JWT secret, CRM administrator database URL or Supabase service key belongs in the worker configuration.
-5. Run scripts/logo-documents-worker.cjs under Node.js 24, with compiled core.js and catalogue.query.js. Dependencies are pg, mssql and dotenv. --check validates connections without claiming a job; --once processes at most one requested job.
+5. Run scripts/logo-documents-worker.cjs under Node.js 24, with compiled core.js, catalogue.query.js and receipt-report-core.js. Dependencies are pg, mssql and dotenv. --check validates connections without claiming a job; --once processes at most one requested job.
 
 A private Windows bundle can include deploy/install-logo-documents-worker.ps1 as Install.ps1, deploy/grant-logo-document-batch.ps1 as Grant-Batch-Logon.ps1, plus worker.env. Run it elevated from an extracted folder distinct from C:\CRM-Kets. It verifies the portable Node.js runtime checksum, installs pinned dependencies, provisions a managed non-admin local account and startup task, grants and verifies SeBatchLogonRight only for that managed account through LsaAddAccountRights, grants source read permission and explicitly denies source writes/deletes for that account. It does not enable SMB or change firewall/Kets services. The normal worker opens outbound PostgreSQL/SQL/HTTPS connections only.
 

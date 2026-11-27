@@ -136,12 +136,16 @@ export class LogoDocumentsService {
     return {
       workerOnline: online,
       updatedAt: catalogue?.updatedAt ?? null,
+      receiptLinksReady:
+        catalogue?.documents.every((item) => Array.isArray(item.receiptIds)) ??
+        false,
       job: this.publicJob(job),
       documents: documents.map((item) => ({
         id: item.id,
         fileName: item.fileName,
         fileSize: item.fileSize,
         kind: item.kind,
+        receiptIds: item.receiptIds ?? [],
         number: item.number,
         date: item.date,
         cached: ids.has(item.id),

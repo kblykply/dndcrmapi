@@ -8,7 +8,14 @@ export type DocumentIdentity = {
   unitCode: string;
   currency: string;
 };
-export type DocumentKind = 'invoice' | 'bank_receipt' | 'cash_receipt';
+const DOCUMENT_KINDS = [
+  'invoice',
+  'bank_receipt',
+  'cash_receipt',
+  'account_receipt',
+  'cheque_receipt',
+] as const;
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 export interface LogoDocument {
   id: string;
   docId: number;
@@ -21,6 +28,7 @@ export interface LogoDocument {
   date: string | null;
   caseKeys: string[];
   salesEligible: boolean;
+  receiptIds?: string[];
 }
 export function identityKey(identity: DocumentIdentity) {
   return createHash('sha256')
@@ -106,7 +114,7 @@ export function normalizeDocuments(
       .slice(0, 255);
     if (!/\.pdf$/i.test(fileName)) continue;
     const kind = text(row.kind) as DocumentKind;
-    if (!['invoice', 'bank_receipt', 'cash_receipt'].includes(kind))
+    if (!DOCUMENT_KINDS.includes(kind))
       throw new Error('INVALID_DOCUMENT_KIND');
     const identity = {
       customerCode: text(row.customerCode),
@@ -135,10 +143,18 @@ export function normalizeDocuments(
       number: text(row.number),
       date: row.date ? text(row.date).slice(0, 10) : null,
       caseKeys: [],
+      receiptIds: [],
       salesEligible: true,
     };
     const key = identityKey(identity);
     if (!item.caseKeys.includes(key)) item.caseKeys.push(key);
+    const receiptId = text(row.receiptId);
+    if (
+      kind !== 'invoice' &&
+      /^\d+$/.test(receiptId) &&
+      !item.receiptIds?.includes(receiptId)
+    )
+      item.receiptIds?.push(receiptId);
     item.salesEligible &&=
       text(row.invoiceOk).trim() === 'DND' &&
       text(row.authorizationCode).trim() === '' &&

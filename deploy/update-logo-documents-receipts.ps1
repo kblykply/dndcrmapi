@@ -7,6 +7,8 @@ $taskName = 'CRM Kets Documents'
 $accountName = 'crm_kets_reader'
 $relativeFiles = @(
     'scripts\logo-documents-worker.cjs'
+    'dist\src\logo-documents\catalogue.query.js'
+    'dist\src\logo-documents\core.js'
     'dist\src\logo-documents\receipt-report-core.js'
 )
 $task = Get-ScheduledTask -TaskName $taskName -TaskPath '\'

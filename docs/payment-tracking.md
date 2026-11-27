@@ -377,9 +377,10 @@ The report covers the selected case's customer code and currency across all its
 units, rather than guessing a unit from descriptions or allocating a receipt to
 installment due dates. Sales must own the entire matching case scope, and every
 independently read invoice unit must also be accessible with DND/blank
-authorization. Preview and agency-entry users are denied. The existing
-unallocated-credit export block also applies. Internal invoice scope proof is
-never returned to the browser.
+authorization. Preview and agency-entry users are denied. The read-only receipt list can show
+recorded movements before allocation. Debt notices and payment schedule exports
+still require the closure check. The receipt table opens only PDFs linked by
+Logo movement identity and already visible in the authorized document catalogue.
 
 POST on either receipt-report route creates a deduplicated, actor-audited metadata
 request; GET polls QUEUED/RUNNING/READY/FAILED and reauthorizes every response.
@@ -393,7 +394,7 @@ be returned as a zero-value report. The output identifies the actual Logo read
 time, independently of the finance snapshot used for case authorization.
 
 Apply the receipt-report-cache migration (RLS; dedicated worker SELECT/INSERT/
-UPDATE only), then install the two-file Windows worker software update. The
+UPDATE only), then install the Windows worker software update. The
 updater backs up application code and preserves environment, task credentials,
 source archive files and all source ACLs. Publish the web option after the new
 worker heartbeat and a real end-to-end report read pass.

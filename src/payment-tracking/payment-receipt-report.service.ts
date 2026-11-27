@@ -14,7 +14,6 @@ import {
 } from '../logo-documents/receipt-report-core';
 import { PaymentTrackingSourceService } from './payment-tracking-source.service';
 import { SalesLedgerService } from './sales-ledger.service';
-import { assertCustomerCommunicationAllowed } from './payment-unallocated-credit';
 import type { PaymentActor } from './payment-tracking.types';
 import { normalizeReceipts, receiptTotals } from './payment-receipts';
 
@@ -59,7 +58,6 @@ export class PaymentReceiptReportService {
     const item = scoped.cases.find((item) => item.key === key);
     if (!item)
       throw new NotFoundException('Cari bulunamadı veya erişiminiz yok.');
-    assertCustomerCommunicationAllowed(item);
     const customerCode = item.identity.customerCode,
       currency = item.identity.currency;
     if (!customerCode || !currency || !item.identity.unitCode)

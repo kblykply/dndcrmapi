@@ -1,11 +1,7 @@
 import type { PrismaService } from '../prisma/prisma.service';
 import type { PaymentTrackingSourceService } from './payment-tracking-source.service';
 import type { SalesLedgerService } from './sales-ledger.service';
-import {
-  ConflictException,
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PaymentReceiptReportService } from './payment-receipt-report.service';
 import {
   normalizeReceipts,
@@ -260,17 +256,17 @@ describe('Receipt and transfer report', () => {
     expect(result.report?.account.scope).toBe('customer_currency');
     expect(result.report?.totals.cash).toBe(5175);
   });
-  it('keeps the existing unallocated-credit export block', async () => {
+  it('lists recorded receipts for an authorized account before allocation', async () => {
     source.snapshot.mockResolvedValue({
       ...(await source.snapshot()),
       cases: [
         { ...item, unallocatedCredit: { status: 'blocked', recordCount: 1 } },
       ],
     });
-    await expect(service.report(actor, key, true)).rejects.toBeInstanceOf(
-      ConflictException,
-    );
-    expect(database.$queryRawUnsafe).not.toHaveBeenCalled();
+    await expect(service.report(actor, key, true)).resolves.toMatchObject({
+      status: 'READY',
+      report: { rows: [{ id: '1', amount: 5175 }] },
+    });
   });
   it('does not return stale rows or a zero report after a failed read', async () => {
     updatedAt = new Date(0);

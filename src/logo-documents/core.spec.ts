@@ -35,6 +35,26 @@ describe('Logo document boundaries', () => {
       visibleDocuments(docs, new Set(docs[0].caseKeys), true),
     ).toHaveLength(1);
   });
+  it('collects exact Logo movement links without granting sales access to an unverified PDF', () => {
+    const receipt = {
+      ...row,
+      kind: 'account_receipt',
+      number: 'F1',
+      complete: 0,
+    };
+    const docs = normalizeDocuments([
+      { ...receipt, receiptId: '501' },
+      { ...receipt, receiptId: '501' },
+      { ...receipt, receiptId: '502' },
+    ]);
+    expect(docs[0].receiptIds).toEqual(['501', '502']);
+    expect(
+      visibleDocuments(docs, new Set([identityKey(identity)]), false),
+    ).toEqual(docs);
+    expect(
+      visibleDocuments(docs, new Set([identityKey(identity)]), true),
+    ).toEqual([]);
+  });
   it.each([
     { complete: 0 },
     { invoiceOk: 'OTHER' },
