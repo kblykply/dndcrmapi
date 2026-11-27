@@ -32,6 +32,10 @@ if ($LASTEXITCODE -ne 0) { throw 'Uygulama okuma izinleri ayarlanamadi.' }
 & icacls.exe $filesRoot /grant "${account}:(OI)(CI)R" /Q
 if ($LASTEXITCODE -ne 0) { throw 'Kets klasor okuma izni ayarlanamadi.' }
 # Cap inherited permissions for this dedicated worker account only.
+# Older generic-W denies on descendants can retain SYNCHRONIZE and block reads.
+# Remove only this managed account's denies before rebuilding the precise mask.
+& icacls.exe $filesRoot /remove:d $account /T /Q
+if ($LASTEXITCODE -ne 0) { throw 'Onceki yonetilen hesap engelleri temizlenemedi.' }
 & icacls.exe $filesRoot /deny "${account}:(OI)(CI)(WD,AD,WEA,WA,D,DC)" /T /Q
 if ($LASTEXITCODE -ne 0) { throw 'Kets salt okuma siniri ayarlanamadi.' }
 & "$installDir\Grant-Batch-Logon.ps1"
@@ -58,7 +62,9 @@ $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances 
 $settings.AllowDemandStart = $true
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -User $account -Password $passwordText -RunLevel Limited -Force | Out-Null
 $passwordText = $null
-Start-ScheduledTask -TaskName $taskName
+# icacls can leave SYNCHRONIZE in inherited deny entries. Strip that bit only,
+# with per-object DACL backups, before starting the limited worker.
+& "$installDir\Repair-Read-Permission.ps1"
 Start-Sleep -Seconds 3
 $startedTask = Get-ScheduledTask -TaskName $taskName
 $startedTask | Select-Object TaskName, State

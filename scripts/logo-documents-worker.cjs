@@ -80,7 +80,7 @@ async function runJob(job, dependencies) {
     body: bytes,
     signal: AbortSignal.timeout(90000),
   });
-  if (!response.ok) throw Error('UPLOAD_FAILED');
+  if (!response.ok) throw Error('UPLOAD_HTTP_' + response.status);
   return { document, storagePath: target, sha256 };
 }
 async function main() {
@@ -221,7 +221,7 @@ async function main() {
           ];
           const code = known.includes(error.code || error.message)
             ? error.code || error.message
-            : 'DOCUMENT_TRANSFER_FAILED';
+            : ([error.code, error.cause?.code, error.message].find(value => /^(EPERM|EACCES|ENOENT|UPLOAD_HTTP_[0-9]{3}|CERT_HAS_EXPIRED|UNABLE_TO_VERIFY_LEAF_SIGNATURE|SELF_SIGNED_CERT_IN_CHAIN|ECONNRESET|ETIMEDOUT|ENOTFOUND|UND_ERR_CONNECT_TIMEOUT|42501|23505|23502)$/.test(value || '')) || 'DOCUMENT_TRANSFER_FAILED');
           const retry = !known.includes(code) && job.attempts < 3;
           await db.query(
             'UPDATE "LogoDocumentJob" SET status=$3,"errorCode"=$4,"availableAt"=now()+interval \'20 seconds\',"leaseToken"=NULL,"leaseUntil"=NULL WHERE id=$1 AND "leaseToken"=$2',
