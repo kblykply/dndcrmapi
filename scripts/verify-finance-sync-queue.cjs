@@ -14,6 +14,8 @@ let isolated;
  await isolated.query('INSERT INTO "User" VALUES ($1)',['fixture-user']);
  await isolated.query(fs.readFileSync('prisma/migrations/20261009010000_payment_source_snapshot/migration.sql','utf8'));
  await isolated.query(fs.readFileSync('prisma/migrations/20261026120000_finance_sync_jobs/migration.sql','utf8'));
+ await isolated.query(fs.readFileSync('prisma/migrations/20261127090000_finance_sync_schedule/migration.sql','utf8')
+   .replace(/\bpublic\./g, `"${schema}".`).replace('search_path = pg_catalog, public', `search_path = pg_catalog, "${schema}"`));
  const queue=new FinanceSyncQueue(isolated);
  const results=await Promise.all(Array.from({length:8},()=>queue.enqueue('fixture-user')));
  assert.equal(new Set(results.map(r=>r.job.id)).size,1,'Concurrent clicks must share one job');

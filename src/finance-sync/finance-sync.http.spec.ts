@@ -26,7 +26,7 @@ describe('Logo sync HTTP access', () => {
   let token: string;
   let storedRole = 'SALES';
   let active = true;
-  const state = { workerOnline: true, source: null, job: null };
+  const state = { workerOnline: true, source: null, job: null, automatic: null };
   const status = jest.spyOn(FinanceSyncQueue.prototype, 'status').mockResolvedValue(state);
   const enqueue = jest.spyOn(FinanceSyncQueue.prototype, 'enqueue').mockResolvedValue(state);
 

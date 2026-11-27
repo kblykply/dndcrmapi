@@ -8,7 +8,7 @@ export interface SyncClaim {
   leaseToken: string;
 }
 const PUBLIC_FIELDS =
-  'id,status,stage,"requestedAt","startedAt","finishedAt","batchId","recordCount","caseCount","errorCode"';
+  'id,status,stage,"trigger","requestedAt","startedAt","finishedAt","batchId","recordCount","caseCount","errorCode"';
 
 /** Shared by the HTTP API and the separate outbound-only Ubuntu worker. */
 export class FinanceSyncQueue {
@@ -30,10 +30,17 @@ export class FinanceSyncQueue {
     const worker = await this.sql.query(
       `SELECT ("lastSeenAt">now()-interval '60 seconds') AS online FROM "FinanceSyncWorker" WHERE id='logo'`,
     );
+    const schedule = await this.sql.query(
+      `SELECT enabled,"intervalMinutes","staleAfterMinutes","lastCheckedAt","lastEnqueuedAt","nextAttemptAt","blockedReason",
+        (SELECT "importedAt"<now()-make_interval(mins=>s."staleAfterMinutes") FROM "PaymentSourceBatch" WHERE active=true) AS "sourceStale",
+        (s.enabled AND (s."lastCheckedAt" IS NULL OR s."lastCheckedAt"<now()-interval '3 minutes')) AS "schedulerStale"
+       FROM "FinanceSyncSchedule" s WHERE id='logo'`,
+    );
     return {
       job: latest.rows[0] ?? null,
       source: batch.rows[0] ?? null,
       workerOnline: worker.rows[0]?.online === true,
+      automatic: schedule.rows[0] ?? null,
     };
   }
   async enqueue(actorId: string) {
