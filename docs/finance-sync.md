@@ -2,16 +2,19 @@
 
 POST /finance-sync queues a job; GET /finance-sync returns the latest job, active
 source import time, and worker availability. Both routes use JWT and
-PaymentTrackingGuard (ADMIN/ACCOUNTING, never preview users). The browser cannot
-query these tables directly. Requests retain their requesting user for audit.
+FinanceSyncGuard (ADMIN/ACCOUNTING/MANAGER/SALES, never preview or agency-entry
+users). This allows salespeople to refresh their source without granting access
+to the finance portfolio: PaymentTrackingGuard remains ADMIN/ACCOUNTING only.
+The browser cannot query these tables directly. Requests retain their requesting
+user for audit.
 
 The Ubuntu process polls Supabase outbound every five seconds. It uses the
 existing read-only Logo account over the AWS private network (or Tailscale when needed). No SSH endpoint or inbound port is
 required for a CRM click. The website and HTTP API can stay on Vercel/Render.
 
 All snapshot-backed finance reports and sales customer ledgers share one active
-source batch. Updates are manual: an ADMIN/ACCOUNTING user clicks
-“Logo verilerini güncelle” in Payment Tracking. There is no scheduled Logo import
+source batch. Updates are manual: an authorized user clicks
+“Logo verilerini güncelle” in Payment Tracking or My Customer Accounts. There is no scheduled Logo import
 or separate automatic sales-ledger refresh. Worker polling only checks Supabase
 for a requested job; it does not query Logo while idle. Opening a report or using
 its normal refresh button reads the existing Supabase snapshot, not live Logo.

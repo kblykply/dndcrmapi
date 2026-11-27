@@ -1,11 +1,11 @@
 import { Controller, Get, Post, Req, UseGuards, Header } from '@nestjs/common';
 import { JwtAuthGuard } from '../common/jwt-auth.guard';
-import { PaymentTrackingGuard } from '../payment-tracking/payment-tracking.guard';
+import { FinanceSyncGuard } from './finance-sync.guard';
 import { PrismaService } from '../prisma/prisma.service';
 import { FinanceSyncQueue } from './finance-sync.queue';
 
 @Controller('finance-sync')
-@UseGuards(JwtAuthGuard, PaymentTrackingGuard)
+@UseGuards(JwtAuthGuard, FinanceSyncGuard)
 export class FinanceSyncController {
   private readonly queue: FinanceSyncQueue;
   constructor(prisma: PrismaService) {
