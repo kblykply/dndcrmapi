@@ -34,6 +34,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Kets klasor okuma izni ayarlanamadi.' }
 # Cap inherited permissions for this dedicated worker account only.
 & icacls.exe $filesRoot /deny "${account}:(OI)(CI)(WD,AD,WEA,WA,D,DC)" /T /Q
 if ($LASTEXITCODE -ne 0) { throw 'Kets salt okuma siniri ayarlanamadi.' }
+& "$installDir\Grant-Batch-Logon.ps1"
 $release = Get-Content "$installDir\node-release.json" | ConvertFrom-Json
 $archive = "$installDir\node-runtime.zip"
 Invoke-WebRequest -UseBasicParsing -Uri "https://nodejs.org/dist/$($release.version)/$($release.file)" -OutFile $archive
@@ -54,8 +55,17 @@ try {
 $action = New-ScheduledTaskAction -Execute $node -Argument "--env-file=`"$installDir\worker.env`" `"$installDir\scripts\logo-documents-worker.cjs`"" -WorkingDirectory $installDir
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
+$settings.AllowDemandStart = $true
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -User $account -Password $passwordText -RunLevel Limited -Force | Out-Null
 $passwordText = $null
 Start-ScheduledTask -TaskName $taskName
-Get-ScheduledTask -TaskName $taskName | Select-Object TaskName, State
-Write-Host 'Kurulum tamamlandi. Yalniz CRM kullanicisinin istedigi PDF okunup aktarilacak.'
+Start-Sleep -Seconds 3
+$startedTask = Get-ScheduledTask -TaskName $taskName
+$startedTask | Select-Object TaskName, State
+$runInfo = Get-ScheduledTaskInfo -TaskName $taskName
+$runInfo | Format-List LastRunTime, LastTaskResult
+if ($startedTask.State -ne 'Running') {
+    Write-Warning 'Gorev kaydedildi ancak calismiyor. Windows gorev gunlugunu kontrol edin; kurulumun calistigi henuz dogrulanmadi.'
+} else {
+    Write-Host 'Kurulum tamamlandi. Yalniz CRM kullanicisinin istedigi PDF okunup aktarilacak.'
+}

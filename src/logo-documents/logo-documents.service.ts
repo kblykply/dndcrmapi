@@ -220,8 +220,9 @@ export class LogoDocumentsService {
       );
     return this.db.$transaction(
       async (tx: SqlExecutor) => {
+        // Return a supported scalar: Prisma cannot deserialize PostgreSQL void.
         await tx.$queryRawUnsafe(
-          'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+          'SELECT 1::int AS locked FROM pg_advisory_xact_lock(hashtextextended($1,0))',
           `logo-documents:${jobKey}`,
         );
         const existing = (
