@@ -355,3 +355,44 @@ Kaynak/API hesaplamaları değiştirilmedi. Bu çalışma görsel hiyerarşi, di
 İlk canlı masaüstü ölçümünde üst panel yüksekliği 181,6 px, aylık grafik başlangıcı 632,6 px oldu (önceki yaklaşık 310/875 px). 64 ilgili model/sözleşme/dışa aktarım testi, TypeScript ve hedefli ESLint geçti. Gerçek Logo kaynağı ile yalnız okuma açılışı; DND, döviz ayrımı ve grafik görünümü kontrol edildi.
 
 Son Chrome regresyonu 57 sentetik GET / 0 yazma ile geçti. Üç kart, tek dönem kontrolü, birleşik aylık tablo, kapalı yardım, grafiklerin filtre uygulamaması, taslak/kapsam/döviz ayrımı, CSV, güncellik/erişim kontrolleri ve mobil/koyu tema doğrulandı. 1440 px test görünümünde filtre paneli 182 px, kart bloğu 135 px, ilk grafik başlangıcı 634 px ölçüldü. Sonuç: `output/collection-clarity-2026-10-03/browser/report.json`.
+
+## Receipt and account transfer report
+
+The account-detail export menu is shared by Payment Tracking and My Customer
+Accounts. The previous complete/annual/monthly "account statement" names now
+explicitly describe a payment schedule and balance report. Allocated settlement
+amounts in that report are not receipt-date cash movements.
+
+The new "Tahsilat ve Virman Dökümü" downloads PDF or Excel. It reads posted,
+non-cancelled credit-side cash, incoming bank, card and account-transfer movements
+from company 223 / period 1 CLFLINE. Transaction dates and original transaction /
+document numbers are retained. TRY uses AMOUNT; foreign currencies use TRNET,
+rounded to two decimals in SQL. Totals are added as integer minor units, with
+account transfers shown separately. No outstanding balance is inferred.
+
+GET /payment-tracking/:key/receipt-report and
+GET /sales-ledger/:key/receipt-report recheck the current actor and financial case.
+The report covers the selected case's customer code and currency across all its
+units, rather than guessing a unit from descriptions or allocating a receipt to
+installment due dates. Sales must own the entire matching case scope, and every
+independently read invoice unit must also be accessible with DND/blank
+authorization. Preview and agency-entry users are denied. The existing
+unallocated-credit export block also applies. Internal invoice scope proof is
+never returned to the browser.
+
+The report uses a separate, lazy LogoDatabaseService reader for an explicit live,
+parameterized SELECT filtered by the authorized customer code and currency.
+Existing financial lists keep their Supabase snapshot provider unchanged. The
+financial authorization snapshot is pinned and checked, while the receipt query
+independently verifies current invoice scope. The report records the actual Logo
+read time and does not claim these rows came from the scheduled snapshot import.
+There is no silent fallback to installment allocations or zero values if Logo is
+unavailable. No worker deployment, migration, extra database grant, Kets file
+access or Windows service change is needed.
+
+Verification: payment-receipt-report service and real-JWT HTTP tests; finance
+import and snapshot regression suites; finance-reports.test.mjs; and
+receipt-reports.browser.cjs using synthetic API traffic on both account modules.
+PDF/Excel should preserve numeric money values, actual receipt dates, account
+identity, currency and separate transfer totals. The supplied eight-row example
+reconciles to 51,987 GBP cash plus 37,787 GBP transfers = 89,774 GBP.

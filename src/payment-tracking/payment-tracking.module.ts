@@ -1,3 +1,8 @@
+import { PaymentReceiptReportService, PaymentReceiptDatabaseService } from './payment-receipt-report.service';
+import {
+  FinanceReceiptReportController,
+  SalesReceiptReportController,
+} from './payment-receipt-report.controller';
 import { LogoDocumentStorageService } from '../logo-documents/logo-document-storage.service';
 import { LogoDocumentsService } from '../logo-documents/logo-documents.service';
 import {
@@ -27,6 +32,8 @@ import { PaymentCollectionReportService } from './payment-collection-report.serv
 @Module({
   imports: [LogoDatabaseModule],
   controllers: [
+    FinanceReceiptReportController,
+    SalesReceiptReportController,
     SalesLogoDocumentsController,
     FinanceLogoDocumentsController,
     FinanceSyncController,
@@ -37,6 +44,8 @@ import { PaymentCollectionReportService } from './payment-collection-report.serv
     PaymentInstallmentTableController,
   ],
   providers: [
+    PaymentReceiptReportService,
+    PaymentReceiptDatabaseService,
     LogoDocumentsService,
     LogoDocumentStorageService,
     { provide: LogoDatabaseService, useClass: PaymentSnapshotDatabaseService },
