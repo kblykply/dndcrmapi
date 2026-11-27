@@ -1,0 +1,29 @@
+# On-demand Kets PDFs
+
+Both the finance detail and salesperson ledger detail offer a collapsed invoice/receipt panel. Opening it reads only the private metadata catalogue. An explicit catalogue refresh queues one exact customer/unit/currency request. It does not read PDF bytes. Clicking Open PDF queues a single file transfer; cached copies can be opened while the worker is offline. The HTTP API always reapplies the current financial case scope before listing, requesting, polling or issuing a 60-second signed download URL. AGENCY_ENTRY and PREVIEW cannot access either controller.
+
+The source is fixed to LOGO_DND company 223, period 1, and KetsDocPlace. Invoice and incoming bank/cash receipt links use exact Logo GUIDs and PAYTRANS allocations, never customer-name matching. A PDF spanning several units/currencies is visible to sales only when every related case is accessible and every invoice is DND with blank authorization. A bank slip with unallocated/foreign lines is excluded from sales. Invoice dates/amounts and PDF contents are not reconstructed.
+
+## Storage and job protocol
+
+`logo-documents` must be private, application/pdf only, maximum 32 MiB per file. The index is PostgreSQL JSON; PDF bytes are in Storage. Immutable object identities include company, period, Kets doc/file identifiers, source size and relative path. Cached files are retained; there is no automatic whole-archive import or cache pruning.
+
+The API creates CATALOGUE and FETCH jobs in LogoDocumentJob. Job keys deduplicate concurrent requests under a PostgreSQL advisory lock. The private worker uses SKIP LOCKED leases, three bounded attempts and a 15-minute request expiry. Only an authorized FETCH request receives a scoped signed upload URL. No Storage administrator key is installed on the worker. Completed jobs remove their upload token. Raw paths, source GUIDs and tokens are not exposed to the browser.
+
+The worker rechecks current Kets metadata before each FETCH, validates the root/relative/real path, source size and PDF header, and records a SHA256 hash after successful upload. Old file identifiers are not silently replaced. No financial business tables are written. Changes to source metadata are picked up by an explicit catalogue refresh.
+
+## Deployment
+
+1. Apply 20261127130000_logo_documents_on_demand and deploy the API before the web client.
+2. Create the private PDF bucket with the restrictions above using server credentials.
+3. As PostgreSQL administrator, apply deploy/logo-documents-worker-role.sql and provision a random password for crm_logo_documents. This role can access only the four document tables and cannot create queue entries or read CRM users/customers.
+4. Configure the dedicated connection URL, Supabase project URL, CA, existing read-only Logo SQL account and KETS_FILES_ROOT. No JWT secret, CRM administrator database URL or Supabase service key belongs in the worker configuration.
+5. Run scripts/logo-documents-worker.cjs under Node.js 24, with compiled core.js and catalogue.query.js. Dependencies are pg, mssql and dotenv. --check validates connections without claiming a job; --once processes at most one requested job.
+
+A private Windows bundle can include deploy/install-logo-documents-worker.ps1 as Install.ps1 plus worker.env. Run it elevated from an extracted folder distinct from C:\CRM-Kets. It verifies the portable Node.js runtime checksum, installs pinned dependencies, provisions a managed non-admin local account and startup task, grants source read permission and explicitly denies source writes/deletes for that account. It does not enable SMB or change firewall/Kets services. The normal worker opens outbound PostgreSQL/SQL/HTTPS connections only.
+
+The bundle contains dedicated worker/Logo read credentials and must remain private. Do not commit generated worker.env, runtime archives, bundles or logs. Stop the Windows task to stop new transfers; already cached documents remain subject to API authorization. Removing a cache record/object is an administrator operation, never propagated as a Kets deletion.
+
+## Verification
+
+Run the logo-documents Jest suites, scripts/verify-logo-documents.cjs and the isolated browser test. The worker fixture verifies metadata-only discovery, exactly one requested transfer, path/version validation, source size/hash and scoped upload destination. Run an isolated PostgreSQL migration/constraint check before applying it. A synthetic real Storage upload/download may be used and must be deleted afterwards. Windows installation and a real source PDF require a live worker and are separate acceptance checks.
