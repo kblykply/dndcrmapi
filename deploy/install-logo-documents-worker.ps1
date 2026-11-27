@@ -32,7 +32,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Uygulama okuma izinleri ayarlanamadi.' }
 & icacls.exe $filesRoot /grant "${account}:(OI)(CI)R" /Q
 if ($LASTEXITCODE -ne 0) { throw 'Kets klasor okuma izni ayarlanamadi.' }
 # Cap inherited permissions for this dedicated worker account only.
-& icacls.exe $filesRoot /deny "${account}:(OI)(CI)(W,D,DC)" /T /Q
+& icacls.exe $filesRoot /deny "${account}:(OI)(CI)(WD,AD,WEA,WA,D,DC)" /T /Q
 if ($LASTEXITCODE -ne 0) { throw 'Kets salt okuma siniri ayarlanamadi.' }
 $release = Get-Content "$installDir\node-release.json" | ConvertFrom-Json
 $archive = "$installDir\node-runtime.zip"
