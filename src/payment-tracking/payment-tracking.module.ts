@@ -1,4 +1,6 @@
-import { PaymentReceiptReportService, PaymentReceiptDatabaseService } from './payment-receipt-report.service';
+import {
+  PaymentReceiptReportService,
+} from './payment-receipt-report.service';
 import {
   FinanceReceiptReportController,
   SalesReceiptReportController,
@@ -45,7 +47,6 @@ import { PaymentCollectionReportService } from './payment-collection-report.serv
   ],
   providers: [
     PaymentReceiptReportService,
-    PaymentReceiptDatabaseService,
     LogoDocumentsService,
     LogoDocumentStorageService,
     { provide: LogoDatabaseService, useClass: PaymentSnapshotDatabaseService },

@@ -15,6 +15,12 @@ const {
   validatePdf,
   storagePath,
 } = require('../dist/src/logo-documents/core.js');
+const {
+  PAYMENT_RECEIPTS_QUERY,
+  normalizeReceipts,
+  receiptReportKey,
+  RECEIPT_WORKER_ID,
+} = require('../dist/src/logo-documents/receipt-report-core.js');
 async function catalogue(logo, identity) {
   if (
     !identity ||
@@ -45,6 +51,25 @@ async function runJob(job, dependencies) {
   } = dependencies;
   const identity = job.payload.identity;
   if (identityKey(identity) !== job.caseKey) throw Error('INVALID_IDENTITY');
+  if (job.kind === 'CATALOGUE' && job.payload.reportType === 'receipts-v1') {
+    const reportKey = receiptReportKey(identity);
+    const request = logo
+      .request()
+      .input('customerCode', sql.NVarChar(255), identity.customerCode)
+      .input('currency', sql.NVarChar(255), identity.currency);
+    const receipts = normalizeReceipts(
+      (await request.query(PAYMENT_RECEIPTS_QUERY)).recordset,
+    );
+    if (
+      receipts.some(
+        (row) =>
+          row.customerCode !== identity.customerCode ||
+          row.currency !== identity.currency,
+      )
+    )
+      throw Error('INVALID_RECEIPTS');
+    return { receipts, reportKey, identity };
+  }
   const documents = await catalogue(logo, identity);
   if (job.kind === 'CATALOGUE') return { documents };
   const document = documents.find(
@@ -140,7 +165,7 @@ async function main() {
       );
       await db.query(
         'INSERT INTO "LogoDocumentWorker"(id,"lastSeenAt") VALUES($1,now()) ON CONFLICT(id) DO UPDATE SET "lastSeenAt"=now()',
-        ['kets-documents'],
+        [RECEIPT_WORKER_ID],
       );
       const lease = crypto.randomUUID();
       const claimed = await db.query(
@@ -156,7 +181,7 @@ async function main() {
             .then(async () => {
               await db.query(
                 'UPDATE "LogoDocumentWorker" SET "lastSeenAt"=now() WHERE id=$1',
-                ['kets-documents'],
+                [RECEIPT_WORKER_ID],
               );
               await db.query(
                 'UPDATE "LogoDocumentJob" SET "leaseUntil"=now()+interval \'3 minutes\' WHERE id=$1 AND "leaseToken"=$2 AND status=\'RUNNING\'',
@@ -175,7 +200,17 @@ async function main() {
               [job.id, lease],
             );
             if (!live.rows.length) throw Error('LEASE_LOST');
-            if (job.kind === 'CATALOGUE')
+            if (job.payload.reportType === 'receipts-v1')
+              await client.query(
+                'INSERT INTO "LogoReceiptReport"(key,"customerCode",currency,rows) VALUES($1,$2,$3,$4::jsonb) ON CONFLICT(key) DO UPDATE SET rows=EXCLUDED.rows,"updatedAt"=now()',
+                [
+                  result.reportKey,
+                  result.identity.customerCode,
+                  result.identity.currency,
+                  JSON.stringify(result.receipts),
+                ],
+              );
+            else if (job.kind === 'CATALOGUE')
               await client.query(
                 'INSERT INTO "LogoDocumentCatalogue"("caseKey",documents) VALUES($1,$2::jsonb) ON CONFLICT("caseKey") DO UPDATE SET documents=EXCLUDED.documents,"updatedAt"=now()',
                 [job.caseKey, JSON.stringify(result.documents)],
@@ -211,6 +246,8 @@ async function main() {
         } catch (error) {
           const known = [
             'SOURCE_CHANGED',
+            'INVALID_RECEIPTS',
+            'INVALID_IDENTITY',
             'INVALID_PDF',
             'INVALID_DOCUMENT_PATH',
             'INVALID_UPLOAD_TARGET',
@@ -221,7 +258,11 @@ async function main() {
           ];
           const code = known.includes(error.code || error.message)
             ? error.code || error.message
-            : ([error.code, error.cause?.code, error.message].find(value => /^(EPERM|EACCES|ENOENT|UPLOAD_HTTP_[0-9]{3}|CERT_HAS_EXPIRED|UNABLE_TO_VERIFY_LEAF_SIGNATURE|SELF_SIGNED_CERT_IN_CHAIN|ECONNRESET|ETIMEDOUT|ENOTFOUND|UND_ERR_CONNECT_TIMEOUT|42501|23505|23502)$/.test(value || '')) || 'DOCUMENT_TRANSFER_FAILED');
+            : [error.code, error.cause?.code, error.message].find((value) =>
+                /^(EPERM|EACCES|ENOENT|UPLOAD_HTTP_[0-9]{3}|CERT_HAS_EXPIRED|UNABLE_TO_VERIFY_LEAF_SIGNATURE|SELF_SIGNED_CERT_IN_CHAIN|ECONNRESET|ETIMEDOUT|ENOTFOUND|UND_ERR_CONNECT_TIMEOUT|42501|23505|23502)$/.test(
+                  value || '',
+                ),
+              ) || 'DOCUMENT_TRANSFER_FAILED';
           const retry = !known.includes(code) && job.attempts < 3;
           await db.query(
             'UPDATE "LogoDocumentJob" SET status=$3,"errorCode"=$4,"availableAt"=now()+interval \'20 seconds\',"leaseToken"=NULL,"leaseUntil"=NULL WHERE id=$1 AND "leaseToken"=$2',

@@ -16,3 +16,7 @@ DROP POLICY IF EXISTS kets_worker ON "LogoDocumentWorker";
 CREATE POLICY kets_worker ON "LogoDocumentWorker" TO crm_logo_documents USING(true) WITH CHECK(true);
 DROP POLICY IF EXISTS kets_worker ON "LogoDocumentJob";
 CREATE POLICY kets_worker ON "LogoDocumentJob" TO crm_logo_documents USING(true) WITH CHECK(true);
+
+GRANT SELECT,INSERT,UPDATE ON "LogoReceiptReport" TO crm_logo_documents;
+DROP POLICY IF EXISTS kets_worker ON "LogoReceiptReport";
+CREATE POLICY kets_worker ON "LogoReceiptReport" TO crm_logo_documents USING(true) WITH CHECK(true);

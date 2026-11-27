@@ -356,17 +356,18 @@ Kaynak/API hesaplamaları değiştirilmedi. Bu çalışma görsel hiyerarşi, di
 
 Son Chrome regresyonu 57 sentetik GET / 0 yazma ile geçti. Üç kart, tek dönem kontrolü, birleşik aylık tablo, kapalı yardım, grafiklerin filtre uygulamaması, taslak/kapsam/döviz ayrımı, CSV, güncellik/erişim kontrolleri ve mobil/koyu tema doğrulandı. 1440 px test görünümünde filtre paneli 182 px, kart bloğu 135 px, ilk grafik başlangıcı 634 px ölçüldü. Sonuç: `output/collection-clarity-2026-10-03/browser/report.json`.
 
-## Receipt and account transfer report
+## Tahsilat Raporu
 
 The account-detail export menu is shared by Payment Tracking and My Customer
 Accounts. The previous complete/annual/monthly "account statement" names now
 explicitly describe a payment schedule and balance report. Allocated settlement
 amounts in that report are not receipt-date cash movements.
 
-The new "Tahsilat ve Virman Dökümü" downloads PDF or Excel. It reads posted,
-non-cancelled credit-side cash, incoming bank, card and account-transfer movements
-from company 223 / period 1 CLFLINE. Transaction dates and original transaction /
-document numbers are retained. TRY uses AMOUNT; foreign currencies use TRNET,
+The new "Tahsilat Raporu" downloads PDF or Excel. It reads non-cancelled
+credit-side cash, incoming bank, card, cheque, promissory note and account-transfer
+movements from company 223 / period 1 CLFLINE. Receipt inclusion depends on the
+Logo transaction type, irrespective of a document number or attached PDF.
+Transaction dates and available transaction/document numbers are retained. TRY uses AMOUNT; foreign currencies use TRNET,
 rounded to two decimals in SQL. Totals are added as integer minor units, with
 account transfers shown separately. No outstanding balance is inferred.
 
@@ -380,15 +381,22 @@ authorization. Preview and agency-entry users are denied. The existing
 unallocated-credit export block also applies. Internal invoice scope proof is
 never returned to the browser.
 
-The report uses a separate, lazy LogoDatabaseService reader for an explicit live,
-parameterized SELECT filtered by the authorized customer code and currency.
-Existing financial lists keep their Supabase snapshot provider unchanged. The
-financial authorization snapshot is pinned and checked, while the receipt query
-independently verifies current invoice scope. The report records the actual Logo
-read time and does not claim these rows came from the scheduled snapshot import.
-There is no silent fallback to installment allocations or zero values if Logo is
-unavailable. No worker deployment, migration, extra database grant, Kets file
-access or Windows service change is needed.
+POST on either receipt-report route creates a deduplicated, actor-audited metadata
+request; GET polls QUEUED/RUNNING/READY/FAILED and reauthorizes every response.
+The existing outbound Windows Kets worker runs one parameterized, read-only Logo
+SELECT, stores the result in the private LogoReceiptReport cache and completes
+the job atomically. This path never reads or changes a Kets PDF. A versioned
+heartbeat prevents enqueueing work before the worker software update is installed.
+No new Logo connection, Render SQL credentials, Ubuntu importer or cron change
+is needed. Each export requests a fresh read; old/missing/failed results cannot
+be returned as a zero-value report. The output identifies the actual Logo read
+time, independently of the finance snapshot used for case authorization.
+
+Apply the receipt-report-cache migration (RLS; dedicated worker SELECT/INSERT/
+UPDATE only), then install the two-file Windows worker software update. The
+updater backs up application code and preserves environment, task credentials,
+source archive files and all source ACLs. Publish the web option after the new
+worker heartbeat and a real end-to-end report read pass.
 
 Verification: payment-receipt-report service and real-JWT HTTP tests; finance
 import and snapshot regression suites; finance-reports.test.mjs; and

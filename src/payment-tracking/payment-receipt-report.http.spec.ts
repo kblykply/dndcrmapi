@@ -14,7 +14,10 @@ import {
 import { PaymentReceiptReportService } from './payment-receipt-report.service';
 describe('Receipt report HTTP roles use the current database role', () => {
   let app: INestApplication, token: string, role: string;
-  const service = { report: jest.fn(() => Promise.resolve({ rows: [] })) };
+  const service = {
+    report: jest.fn(() => Promise.resolve({ rows: [] })),
+    request: jest.fn(() => Promise.resolve({ status: 'QUEUED' })),
+  };
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [
@@ -81,8 +84,13 @@ describe('Receipt report HTTP roles use the current database role', () => {
       role = denied;
       for (const prefix of ['sales-ledger', 'payment-tracking']) {
         await get(`/${prefix}/case/receipt-report`).expect(403);
+        await request(app.getHttpServer() as Server)
+          .post(`/${prefix}/case/receipt-report`)
+          .auth(token, { type: 'bearer' })
+          .expect(403);
       }
       expect(service.report).not.toHaveBeenCalled();
+      expect(service.request).not.toHaveBeenCalled();
     },
   );
   it('allows accounting only through the finance report controller', async () => {
