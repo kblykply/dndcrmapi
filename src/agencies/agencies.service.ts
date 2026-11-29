@@ -255,6 +255,8 @@ export class AgenciesService {
       website: null,
       source: null,
       notesSummary: null,
+      // Sales users who do not own the agency see only how many leads it brought.
+      leads: [],
       canSeeContactDetails: false,
       canEdit,
     };
@@ -310,6 +312,22 @@ export class AgenciesService {
           createdBy: { select: { id: true, name: true, email: true } },
           assignedTo: { select: { id: true, name: true, email: true } },
         },
+      },
+      // People this agency referred or presented to, entered as leads. No contact fields.
+      leads: {
+        where: { archivedAt: null },
+        orderBy: [{ createdAt: 'desc' as const }, { id: 'asc' as const }],
+        take: 200,
+        select: {
+          id: true,
+          fullName: true,
+          status: true,
+          createdAt: true,
+          assignedSalesId: true,
+        },
+      },
+      _count: {
+        select: { leads: { where: { archivedAt: null } } },
       },
     };
   }
