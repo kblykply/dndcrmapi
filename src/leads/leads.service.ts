@@ -10,12 +10,6 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { Prisma } from "@prisma/client";
 import type { ActivityType, LeadStatus, Role } from "../common/types";
 import { canEditCoreFields, canTransition } from "./lead.rules";
-import {
-  BULK_LEAD_MAX_ROWS,
-  type BulkLeadRow,
-  leadPhoneKey,
-  normalizeBulkLeadRows,
-} from "./lead-bulk";
 
 type ReqUser = { id: string; role: Role; email: string };
 type LeadInterestFilter = "active" | "notInterested" | "all";
@@ -54,26 +48,6 @@ type BulkLeadLite = {
   id: string;
   fullName: string;
 };
-
-type AgencyLite = { id: string; name: string };
-
-type ExistingPhoneMatch = {
-  id: string;
-  fullName: string;
-  phone: string;
-  status: string;
-  agencyName: string | null;
-  phoneKey: string;
-};
-
-type BulkLeadInput = {
-  agencyId?: string | null;
-  source?: string | null;
-  dryRun?: boolean;
-  rows?: unknown;
-};
-
-const LEAD_AGENCY_SELECT = { select: { id: true, name: true } } as const;
 
 @Injectable()
 export class LeadsService {
@@ -318,13 +292,7 @@ export class LeadsService {
 
   async createLead(
     user: ReqUser,
-    data: {
-      fullName: string;
-      phone: string;
-      email?: string;
-      source?: string;
-      agencyId?: string | null;
-    },
+    data: { fullName: string; phone: string; email?: string; source?: string },
   ) {
     if (user.role !== "CALLCENTER" && user.role !== "ADMIN") {
       throw new ForbiddenException("Only callcenter can create leads");
@@ -334,7 +302,6 @@ export class LeadsService {
     const phone = String(data.phone || "").trim();
     const email = data.email?.trim() || undefined;
     const source = data.source?.trim() || undefined;
-    const agency = await this.resolveAgency(data.agencyId);
 
     if (!fullName) {
       throw new BadRequestException("fullName is required");
@@ -354,7 +321,6 @@ export class LeadsService {
           status: "NEW",
           newPriorityAt: new Date(),
           ownerCallCenterId: user.role === "CALLCENTER" ? user.id : null,
-          agencyId: agency?.id ?? null,
         },
       }),
     );
@@ -362,215 +328,9 @@ export class LeadsService {
     await this.audit.log(user, "LEAD_CREATE", "Lead", lead.id, {
       fullName: lead.fullName,
       phone: lead.phone,
-      ...(agency ? { agencyId: agency.id, agencyName: agency.name } : {}),
     });
 
-    return { ...lead, agency };
-  }
-
-  private async resolveAgency(value?: string | null): Promise<AgencyLite | null> {
-    const agencyId = typeof value === "string" ? value.trim() : "";
-    if (!agencyId) return null;
-
-    const agency = await this.withRetry<AgencyLite | null>(() =>
-      this.prisma.agency.findUnique({
-        where: { id: agencyId },
-        select: { id: true, name: true },
-      }),
-    );
-
-    if (!agency) {
-      throw new BadRequestException("Selected agency not found");
-    }
-
-    return agency;
-  }
-
-  /**
-   * Agency names for the lead forms. Callcenter cannot open the agency module, so this
-   * returns only what is needed to pick one: no contacts, notes or sales owners.
-   */
-  async listAgencyOptions(user: ReqUser, q?: string) {
-    if (!["ADMIN", "MANAGER", "CALLCENTER", "SALES"].includes(user.role)) {
-      throw new ForbiddenException("No access");
-    }
-
-    const search = String(q || "").trim();
-    const items = await this.withRetry<
-      Array<{ id: string; name: string; city: string | null; status: string }>
-    >(() =>
-      this.prisma.agency.findMany({
-        where: search
-          ? { name: { contains: search, mode: "insensitive" } }
-          : undefined,
-        select: { id: true, name: true, city: true, status: true },
-        orderBy: [{ name: "asc" }, { id: "asc" }],
-        take: 500,
-      }),
-    );
-
-    return { items };
-  }
-
-  private async findExistingByPhoneKeys(
-    keys: string[],
-  ): Promise<ExistingPhoneMatch[]> {
-    if (keys.length === 0) return [];
-
-    // Phones are stored as typed ("+90 533…", "0533…"), so compare normalized digits.
-    return this.withRetry<ExistingPhoneMatch[]>(
-      () => this.prisma.$queryRaw`
-        SELECT l."id", l."fullName", l."phone", l."status"::text AS "status",
-               a."name" AS "agencyName",
-               right(regexp_replace(l."phone", '[^0-9]', '', 'g'), 10) AS "phoneKey"
-        FROM "Lead" l
-        LEFT JOIN "Agency" a ON a."id" = l."agencyId"
-        WHERE l."archivedAt" IS NULL
-          AND right(regexp_replace(l."phone", '[^0-9]', '', 'g'), 10) = ANY(${keys}::text[])
-        ORDER BY l."createdAt" ASC
-      `,
-    );
-  }
-
-  /**
-   * Enter many people at once, optionally on behalf of an agency (emlakçı).
-   * dryRun only checks the rows. A real run re-checks and creates READY rows only:
-   * invalid rows, repeats inside the list and people already in the CRM are skipped.
-   */
-  async bulkCreateLeads(user: ReqUser, input: BulkLeadInput) {
-    if (user.role !== "CALLCENTER" && user.role !== "ADMIN") {
-      throw new ForbiddenException("Only callcenter can create leads");
-    }
-
-    if (!Array.isArray(input?.rows) || input.rows.length === 0) {
-      throw new BadRequestException("rows must be a non-empty array");
-    }
-
-    if (input.rows.length > BULK_LEAD_MAX_ROWS) {
-      throw new BadRequestException(
-        `At most ${BULK_LEAD_MAX_ROWS} rows can be entered at once`,
-      );
-    }
-
-    const dryRun = input.dryRun === true;
-    const agency = await this.resolveAgency(input.agencyId);
-    const source =
-      String(input.source ?? "").trim().slice(0, 160) ||
-      (agency ? `Acente: ${agency.name}` : null);
-
-    const rows = normalizeBulkLeadRows(input.rows);
-    const readyKeys = Array.from(
-      new Set(rows.filter((r) => r.status === "READY").map((r) => r.phoneKey)),
-    );
-    const existing = await this.findExistingByPhoneKeys(readyKeys);
-    const existingByKey = new Map<string, ExistingPhoneMatch>();
-    for (const match of existing) {
-      if (!existingByKey.has(match.phoneKey)) existingByKey.set(match.phoneKey, match);
-    }
-
-    const checked = rows.map((row) => {
-      const match =
-        row.status === "READY" ? existingByKey.get(row.phoneKey) : undefined;
-      return match
-        ? { ...row, status: "EXISTING" as const, existingLead: match }
-        : { ...row, existingLead: undefined as ExistingPhoneMatch | undefined };
-    });
-
-    const ready = checked.filter((row) => row.status === "READY");
-    const createdIdByKey = new Map<string, string>();
-
-    if (!dryRun && ready.length > 0) {
-      const ownerCallCenterId = user.role === "CALLCENTER" ? user.id : null;
-      const batchId = `bulk-${Date.now().toString(36)}-${user.id.slice(-6)}`;
-
-      const created = await this.withRetry<Array<{ id: string; phone: string }>>(
-        () =>
-          this.prisma.$transaction(async (tx: any) => {
-            const leads: Array<{ id: string; phone: string }> =
-              await tx.lead.createManyAndReturn({
-                data: ready.map((row) => ({
-                  fullName: row.fullName,
-                  phone: row.phone,
-                  email: row.email,
-                  notes: row.notes,
-                  source,
-                  status: "NEW",
-                  // A presented list should not push fresh inbound leads down the queue.
-                  newPriorityAt: null,
-                  ownerCallCenterId,
-                  agencyId: agency?.id ?? null,
-                })),
-                select: { id: true, phone: true },
-              });
-
-            await tx.auditLog.createMany({
-              data: leads.map((lead) => ({
-                actorId: user.id,
-                action: "LEAD_BULK_CREATE",
-                entityType: "Lead",
-                entityId: lead.id,
-                metaJson: {
-                  batchId,
-                  agencyId: agency?.id ?? null,
-                  agencyName: agency?.name ?? null,
-                  source,
-                },
-              })),
-            });
-
-            return leads;
-          }),
-      );
-
-      // READY rows have unique phone keys, so the key maps each created lead to its row.
-      for (const lead of created) {
-        createdIdByKey.set(leadPhoneKey(lead.phone), lead.id);
-      }
-    }
-
-    const resultRows = checked.map((row) => {
-      const leadId = createdIdByKey.get(row.phoneKey);
-      const status =
-        row.status === "READY" && leadId ? ("CREATED" as const) : row.status;
-      return {
-        index: row.index,
-        fullName: row.fullName,
-        phone: row.phone,
-        email: row.email,
-        status,
-        ...(row.reason ? { reason: row.reason } : {}),
-        ...(row.duplicateOf !== undefined ? { duplicateOf: row.duplicateOf } : {}),
-        ...(leadId ? { leadId } : {}),
-        ...(row.existingLead
-          ? {
-              existingLead: {
-                id: row.existingLead.id,
-                fullName: row.existingLead.fullName,
-                status: row.existingLead.status,
-                agencyName: row.existingLead.agencyName,
-              },
-            }
-          : {}),
-      };
-    });
-
-    const count = (status: BulkLeadRow["status"]) =>
-      resultRows.filter((row) => row.status === status).length;
-
-    return {
-      dryRun,
-      agency,
-      source,
-      summary: {
-        total: resultRows.length,
-        ready: count("READY"),
-        created: count("CREATED"),
-        invalid: count("INVALID"),
-        duplicateInBatch: count("DUPLICATE_IN_BATCH"),
-        existing: count("EXISTING"),
-      },
-      rows: resultRows,
-    };
+    return lead;
   }
 
   async listLeads(
@@ -582,7 +342,6 @@ export class LeadsService {
       q?: string;
       interest?: string;
       includeTotal?: boolean;
-      agencyId?: string;
     },
   ) {
     const page = Math.max(1, Number(opts?.page || 1));
@@ -597,15 +356,6 @@ export class LeadsService {
 
     if (opts?.status) {
       where.status = opts.status as any;
-    }
-
-    const agencyFilter = String(opts?.agencyId || "").trim();
-    if (agencyFilter === "any") {
-      where.agencyId = { not: null };
-    } else if (agencyFilter === "none") {
-      where.agencyId = null;
-    } else if (agencyFilter) {
-      where.agencyId = agencyFilter;
     }
 
     if (user.role === "ADMIN" || user.role === "MANAGER") {
@@ -625,7 +375,6 @@ export class LeadsService {
           { phone: { contains: q, mode: "insensitive" } },
           { email: { contains: q, mode: "insensitive" } },
           { source: { contains: q, mode: "insensitive" } },
-          { agency: { is: { name: { contains: q, mode: "insensitive" } } } },
         ],
       });
     }
@@ -653,7 +402,7 @@ export class LeadsService {
     }
 
     // List screens only use scalar fields; owner details belong to getLead.
-    const rows = await this.withRetry<LeadRow[]>(() =>
+    const items = await this.withRetry<LeadRow[]>(() =>
       this.prisma.lead.findMany({
         where,
         orderBy: [
@@ -667,7 +416,6 @@ export class LeadsService {
         take: pageSize,
       }),
     );
-    const items = await this.attachAgencyNames(rows);
 
     // A caller with a recent total can page without another database round trip.
     if (opts?.includeTotal === false) {
@@ -687,29 +435,6 @@ export class LeadsService {
       pageSize,
       totalPages: Math.max(1, Math.ceil(total / pageSize)),
     };
-  }
-
-  // One small lookup for the agency names on this page, only when a row has an agency.
-  // Pages without agency leads are returned unchanged.
-  private async attachAgencyNames<T extends { agencyId?: string | null }>(
-    rows: T[],
-  ): Promise<Array<T & { agency?: AgencyLite | null }>> {
-    const ids = Array.from(
-      new Set(rows.map((row) => row.agencyId).filter((id): id is string => !!id)),
-    );
-    if (ids.length === 0) return rows;
-
-    const agencies = await this.withRetry<AgencyLite[]>(() =>
-      this.prisma.agency.findMany({
-        where: { id: { in: ids } },
-        select: { id: true, name: true },
-      }),
-    );
-    const byId = new Map(agencies.map((agency) => [agency.id, agency]));
-    return rows.map((row) => ({
-      ...row,
-      agency: (row.agencyId && byId.get(row.agencyId)) || null,
-    }));
   }
 
   async getLead(user: ReqUser, leadId: string) {
@@ -736,7 +461,6 @@ export class LeadsService {
           assignedSales: {
             select: { id: true, name: true, email: true },
           },
-          agency: LEAD_AGENCY_SELECT,
         },
       }),
     );
@@ -773,27 +497,6 @@ export class LeadsService {
       data.source = patch.source ? String(patch.source).trim() : null;
     }
 
-    if (patch.agencyId !== undefined) {
-      const agency = await this.resolveAgency(patch.agencyId);
-      const nextAgencyId = agency?.id ?? null;
-      const currentAgencyId = (lead as any).agencyId ?? null;
-
-      // Linking an unattributed lead is routine; moving or removing an agency's
-      // claim affects commissions, so only managers and admins may do it.
-      if (
-        currentAgencyId &&
-        nextAgencyId !== currentAgencyId &&
-        user.role !== "ADMIN" &&
-        user.role !== "MANAGER"
-      ) {
-        throw new ForbiddenException(
-          "Only a manager or admin can change the agency of a lead",
-        );
-      }
-
-      if (nextAgencyId !== currentAgencyId) data.agencyId = nextAgencyId;
-    }
-
     if (patch.nextFollowUpAt !== undefined) {
       data.nextFollowUpAt = patch.nextFollowUpAt
         ? new Date(patch.nextFollowUpAt)
@@ -812,16 +515,10 @@ export class LeadsService {
       this.prisma.lead.update({
         where: { id: leadId },
         data,
-        include: { agency: LEAD_AGENCY_SELECT },
       }),
     );
 
-    await this.audit.log(user, "LEAD_UPDATE_CORE", "Lead", leadId, {
-      ...data,
-      ...("agencyId" in data
-        ? { previousAgencyId: (lead as any).agencyId ?? null }
-        : {}),
-    });
+    await this.audit.log(user, "LEAD_UPDATE_CORE", "Lead", leadId, data);
     return updated;
   }
 

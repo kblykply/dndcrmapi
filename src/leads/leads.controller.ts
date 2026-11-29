@@ -46,38 +46,9 @@ export class LeadsController {
       phone: string;
       email?: string;
       source?: string;
-      agencyId?: string | null;
     },
   ) {
     return this.leads.createLead(req.user, body);
-  }
-
-  // Enter a list of people at once, e.g. everyone an agency (emlakçı) presented to.
-  @Post("bulk")
-  @Roles("CALLCENTER", "ADMIN")
-  bulkCreate(
-    @Req() req: any,
-    @Body()
-    body: {
-      agencyId?: string | null;
-      source?: string | null;
-      dryRun?: boolean;
-      rows: Array<{
-        fullName?: string;
-        phone?: string;
-        email?: string;
-        notes?: string;
-      }>;
-    },
-  ) {
-    return this.leads.bulkCreateLeads(req.user, body);
-  }
-
-  // Agency names only, so callcenter can attribute a lead without agency module access.
-  @Get("agency-options")
-  @Roles("CALLCENTER", "MANAGER", "ADMIN", "SALES")
-  agencyOptions(@Req() req: any, @Query("q") q?: string) {
-    return this.leads.listAgencyOptions(req.user, q);
   }
 
   @Get()
@@ -90,7 +61,6 @@ export class LeadsController {
     @Query("q") q?: string,
     @Query("interest") interest?: string,
     @Query("includeTotal") includeTotal?: string,
-    @Query("agencyId") agencyId?: string,
   ) {
     if (
       includeTotal !== undefined &&
@@ -106,7 +76,6 @@ export class LeadsController {
       q: q || "",
       interest,
       includeTotal: includeTotal !== "false",
-      agencyId,
     });
   }
 

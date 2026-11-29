@@ -228,10 +228,6 @@ model Lead {
   assignedSalesId String?
   assignedSales   User?   @relation("SalesOwner", fields: [assignedSalesId], references: [id])
 
-  // Agency (emlakçı) that referred or presented this person. Kept when the agency is removed.
-  agencyId String?
-  agency   Agency? @relation(fields: [agencyId], references: [id], onDelete: SetNull)
-
   lastContactAt  DateTime?
   nextFollowUpAt DateTime?
   lastActivityAt DateTime?
@@ -258,7 +254,6 @@ model Lead {
   @@index([assignedSalesId])
   @@index([assignedManagerId])
   @@index([ownerCallCenterId])
-  @@index([agencyId, createdAt])
   @@index([phone])
   @@index([lastActivityAt])
   @@index([nextFollowUpAt, status])
@@ -442,7 +437,6 @@ model Agency {
   presentations   Presentation[]
   agentWheelSpins AgentWheelSpin[]
   entryUsers User[] @relation("AgencyEntryUsers")
-  leads      Lead[]
 }
 
 model AgencySalesHistory {
