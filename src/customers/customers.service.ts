@@ -5,7 +5,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
 import { isSalesRepresentative } from '../common/sales-work-mode';
+import { importOptions, importSelection, lockExcelImport, prepareExcelRows } from '../common/excel-import';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
   PROJECT_TYPES,
@@ -264,10 +266,10 @@ export class CustomersService {
     return deduped;
   }
 
-  private async validateAssignableOwner(id?: string | null) {
+  private async validateAssignableOwner(id?: string | null, users: Prisma.TransactionClient['user'] = this.prisma.user) {
     if (!id) return null;
 
-    const owner = await this.prisma.user.findUnique({
+    const owner = await users.findUnique({
       where: { id },
       select: { id: true, role: true, salesModeEnabled: true, isActive: true },
     });
@@ -664,6 +666,65 @@ export class CustomersService {
       customers: visibleCustomers,
       presentations,
     };
+  }
+
+  async importExcel(
+    user: ReqUser,
+    body: { mode?: unknown; rows?: unknown; agencyId?: unknown; ownerId?: unknown },
+  ) {
+    if (!this.isCrmUser(user)) throw new ForbiddenException('No access to create customer');
+    const { preview, input } = importOptions(body);
+    const agencyId = importSelection(body.agencyId);
+    const ownerId = this.resolveOwnerId(user, importSelection(body.ownerId));
+
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      if (!preview) await lockExcelImport(tx, 'customer');
+      if (agencyId) {
+        const agency = await tx.agency.findUnique({
+          where: { id: agencyId },
+          select: { assignedSalesId: true },
+        });
+        if (!agency) throw new BadRequestException('Selected agency not found');
+        if (this.isSales(user) && agency.assignedSalesId !== user.id) {
+          throw new ForbiddenException('Select one of your assigned agencies');
+        }
+      }
+      await this.validateAssignableOwner(ownerId, tx.user);
+      const { contacts, issues } = await prepareExcelRows(tx, 'customer', input);
+      const result = { total: input.length, ready: contacts.length, created: 0, issues };
+      if (preview || !contacts.length) return result;
+
+      const created = await tx.customer.createMany({
+        data: contacts.map((contact) => ({
+          ...this.normalizeCustomerLocationFields({ country: contact.country }),
+          fullName: contact.fullName,
+          companyName: contact.companyName,
+          phone: contact.phone,
+          email: contact.email,
+          city: contact.city,
+          source: contact.source,
+          notesSummary: contact.notes,
+          type: contact.type ?? 'POTENTIAL',
+          agencyId,
+          ownerId,
+          createdById: user.id,
+        })),
+      });
+      if (ownerId && ownerId !== user.id) {
+        await tx.notification.create({
+          data: {
+            userId: ownerId,
+            type: 'CUSTOMER_UPDATED',
+            title: 'Customers assigned to you',
+            message: `${created.count} customers were assigned to you from an Excel import.`,
+            entityType: 'Customer',
+            link: '/profile',
+            metaJson: { actorId: user.id, action: 'excel_import', count: created.count },
+          },
+        });
+      }
+      return { ...result, created: created.count };
+    });
   }
 
   async createCustomer(user: ReqUser, dto: any) {

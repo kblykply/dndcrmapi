@@ -11,6 +11,7 @@ import { NotificationsService } from "../notifications/notifications.service";
 import { Prisma } from "@prisma/client";
 import type { ActivityType, LeadStatus, Role } from "../common/types";
 import { canEditCoreFields, canTransition } from "./lead.rules";
+import { importOptions, lockExcelImport, prepareExcelRows } from "../common/excel-import";
 
 type ReqUser = { id: string; role: Role; email: string };
 type LeadInterestFilter = "active" | "notInterested" | "all";
@@ -333,6 +334,44 @@ export class LeadsService {
     });
 
     return lead;
+  }
+
+  async importExcel(user: ReqUser, body: { mode?: unknown; rows?: unknown }) {
+    if (user.role !== "CALLCENTER" && user.role !== "ADMIN") {
+      throw new ForbiddenException("Only callcenter can create leads");
+    }
+    const { preview, input } = importOptions(body);
+    return this.prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      if (!preview) await lockExcelImport(tx, "lead");
+      const { contacts, issues } = await prepareExcelRows(tx, "lead", input);
+      const result = { total: input.length, ready: contacts.length, created: 0, issues };
+      if (preview || !contacts.length) return result;
+
+      const newPriorityAt = new Date();
+      const leads = await tx.lead.createManyAndReturn({
+        data: contacts.map((contact) => ({
+          fullName: contact.fullName,
+          phone: contact.phone!,
+          email: contact.email,
+          source: contact.source,
+          notes: contact.notes,
+          status: "NEW",
+          newPriorityAt,
+          ownerCallCenterId: user.role === "CALLCENTER" ? user.id : null,
+        })),
+        select: { id: true, fullName: true, phone: true },
+      });
+      await tx.auditLog.createMany({
+        data: leads.map((lead) => ({
+          actorId: user.id,
+          action: "LEAD_CREATE",
+          entityType: "Lead",
+          entityId: lead.id,
+          metaJson: { fullName: lead.fullName, phone: lead.phone, importedFrom: "excel" },
+        })),
+      });
+      return { ...result, created: leads.length };
+    });
   }
 
   async listLeads(

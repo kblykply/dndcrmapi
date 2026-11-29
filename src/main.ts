@@ -34,6 +34,7 @@ async function bootstrap() {
   // Project aggregates may contain bounded workstreams and external factors.
   // Parse only this module up to 1 MiB before the existing default JSON parser.
   app.use('/digital-team', bodyParser.json({ limit: '1mb' }));
+  app.use(['/customers/import', '/leads/import'], bodyParser.json({ limit: '1mb' }));
 
   app.use(
     bodyParser.json({

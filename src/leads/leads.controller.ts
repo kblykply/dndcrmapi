@@ -51,6 +51,12 @@ export class LeadsController {
     return this.leads.createLead(req.user, body);
   }
 
+  @Post("import")
+  @Roles("CALLCENTER", "ADMIN")
+  importExcel(@Req() req: any, @Body() body: { mode?: unknown; rows?: unknown }) {
+    return this.leads.importExcel(req.user, body);
+  }
+
   @Get()
   @Roles("CALLCENTER", "MANAGER", "ADMIN", "SALES")
   list(

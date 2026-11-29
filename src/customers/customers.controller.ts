@@ -115,6 +115,15 @@ export class CustomersController {
     return this.customers.createCustomer(req.user, body);
   }
 
+  @Post("import")
+  @Roles("ADMIN", "MANAGER", "SALES", "AFTERSALES")
+  importExcel(
+    @Req() req: any,
+    @Body() body: { mode?: unknown; rows?: unknown; agencyId?: unknown; ownerId?: unknown },
+  ) {
+    return this.customers.importExcel(req.user, body);
+  }
+
   @Patch(":id")
   @Roles("ADMIN", "MANAGER", "SALES", "AFTERSALES")
   update(
