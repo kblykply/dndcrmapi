@@ -16,6 +16,7 @@ import {
   PrismaClient,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { workRole } from '../common/sales-work-mode';
 import type {
   PaymentActor,
   PaymentAssignee,
@@ -269,9 +270,9 @@ export class PaymentTrackingStoreService {
       return await this.db.$transaction(async (tx) => {
         const actor = await tx.user.findUnique({
           where: { id: input.actor.id },
-          select: userSelect,
+          select: { ...userSelect, salesModeEnabled: true },
         });
-        if (!actor?.isActive || !canAct(actor.role))
+        if (!actor?.isActive || !canAct(workRole(actor, input.actor.role)))
           throw new ForbiddenException('Aktif bir muhasebe hesabı gereklidir.');
 
         const current = await tx.paymentTrackingCase.findUnique({

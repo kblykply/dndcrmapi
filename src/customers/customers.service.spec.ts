@@ -201,9 +201,12 @@ describe('CustomersService sales visibility', () => {
 describe('CustomersService customer owner assignment', () => {
   const actor = { id: 'manager-1', role: 'MANAGER' as const, email: 'manager@example.com' };
 
-  it.each(['SALES', 'MANAGER', 'ADMIN'])('creates a customer assigned to an active %s', async (role) => {
+  it.each([
+    { role: 'SALES' }, { role: 'MANAGER' }, { role: 'ADMIN' },
+    { role: 'CALLCENTER', salesModeEnabled: true },
+  ])('creates a customer assigned to an eligible active user: %j', async (account) => {
     const prisma = {
-      user: { findUnique: jest.fn().mockResolvedValue({ id: 'owner-1', role, isActive: true }) },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: 'owner-1', ...account, isActive: true }) },
       customer: { create: jest.fn().mockResolvedValue({ id: 'customer-1', fullName: 'Test', ownerId: 'owner-1' }) },
     };
     const notifications = { createManyForUsers: jest.fn().mockResolvedValue(undefined) };
@@ -216,6 +219,8 @@ describe('CustomersService customer owner assignment', () => {
   it.each([
     { role: 'ADMIN', isActive: false },
     { role: 'ACCOUNTING', isActive: true },
+    { role: 'CALLCENTER', isActive: true, salesModeEnabled: false },
+    { role: 'CALLCENTER', isActive: false, salesModeEnabled: true },
   ])('rejects an ineligible owner: %j', async (owner) => {
     const prisma = {
       user: { findUnique: jest.fn().mockResolvedValue({ id: 'owner-1', ...owner }) },

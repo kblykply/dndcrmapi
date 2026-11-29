@@ -1,0 +1,1 @@
+ALTER TABLE "User" ADD COLUMN "salesModeEnabled" BOOLEAN NOT NULL DEFAULT false;

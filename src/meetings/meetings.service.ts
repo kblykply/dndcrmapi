@@ -12,6 +12,7 @@ import {
   Prisma,
 } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { isSalesRepresentative } from "../common/sales-work-mode";
 import { NotificationsService } from "../notifications/notifications.service";
 import type { Role } from "../common/types";
 
@@ -206,6 +207,7 @@ export class MeetingsService {
       select: {
         id: true,
         role: true,
+        salesModeEnabled: true,
         isActive: true,
       },
     });
@@ -213,7 +215,7 @@ export class MeetingsService {
     if (
       !assignedUser ||
       !assignedUser.isActive ||
-      !["SALES", "MANAGER"].includes(assignedUser.role)
+      (!isSalesRepresentative(assignedUser) && assignedUser.role !== "MANAGER")
     ) {
       throw new BadRequestException("Assigned user must be SALES or MANAGER");
     }

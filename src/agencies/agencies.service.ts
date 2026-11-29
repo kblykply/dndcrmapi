@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { isSalesRepresentative } from '../common/sales-work-mode';
 import { NotificationsService } from '../notifications/notifications.service';
 import type { Role } from '../common/types';
 
@@ -145,13 +146,13 @@ export class AgenciesService {
 
     const found = await this.prisma.user.findUnique({
       where: { id },
-      select: { id: true, role: true, isActive: true },
+      select: { id: true, role: true, salesModeEnabled: true, isActive: true },
     });
 
     if (
       !found ||
       !found.isActive ||
-      (found.role !== 'SALES' && found.role !== 'MANAGER')
+      (!isSalesRepresentative(found) && found.role !== 'MANAGER')
     ) {
       throw new BadRequestException(
         'Selected user must be an active SALES or MANAGER',
@@ -187,10 +188,10 @@ export class AgenciesService {
 
     const found = await this.prisma.user.findUnique({
       where: { id },
-      select: { id: true, role: true, isActive: true },
+      select: { id: true, role: true, salesModeEnabled: true, isActive: true },
     });
 
-    if (!found || !found.isActive || found.role !== 'SALES') {
+    if (!found || !found.isActive || !isSalesRepresentative(found)) {
       throw new BadRequestException('Selected user is not an active SALES rep');
     }
 

@@ -1,33 +1,59 @@
-import { Injectable, UnauthorizedException } from "@nestjs/common";
-import { JwtService } from "@nestjs/jwt";
-import * as argon2 from "argon2";
-import { PrismaService } from "../prisma/prisma.service";
+import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import * as argon2 from 'argon2';
+import { PrismaService } from '../prisma/prisma.service';
+import { hasSalesWorkMode, workRole } from '../common/sales-work-mode';
+
+const sessionUserSelect = {
+  id: true,
+  email: true,
+  name: true,
+  role: true,
+  salesModeEnabled: true,
+  avatarUrl: true,
+  isActive: true,
+} as const;
+
+type SessionAccount = {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  salesModeEnabled: boolean;
+  avatarUrl: string | null;
+};
+
+export function sessionUser(account: SessionAccount, mode?: unknown) {
+  return {
+    id: account.id,
+    email: account.email,
+    name: account.name,
+    role: workRole(account, mode),
+    salesModeEnabled: hasSalesWorkMode(account),
+    avatarUrl: account.avatarUrl,
+  };
+}
 
 @Injectable()
 export class AuthService {
-  constructor(private prisma: PrismaService, private jwt: JwtService) {}
+  constructor(
+    private prisma: PrismaService,
+    private jwt: JwtService,
+  ) {}
 
   async login(email: string, password: string) {
     const user = await this.prisma.user.findUnique({
-where: { email: email.trim().toLowerCase() },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        avatarUrl: true,
-        isActive: true,
-        passwordHash: true,
-      },
+      where: { email: email.trim().toLowerCase() },
+      select: { ...sessionUserSelect, passwordHash: true },
     });
 
     if (!user || !user.isActive) {
-      throw new UnauthorizedException("Invalid credentials");
+      throw new UnauthorizedException('Invalid credentials');
     }
 
     const ok = await argon2.verify(user.passwordHash, password);
     if (!ok) {
-      throw new UnauthorizedException("Invalid credentials");
+      throw new UnauthorizedException('Invalid credentials');
     }
 
     const payload = {
@@ -35,15 +61,11 @@ where: { email: email.trim().toLowerCase() },
       email: user.email,
     };
 
-    const accessToken = await this.jwt.signAsync(payload, {
-      secret: process.env.JWT_ACCESS_SECRET!,
-      expiresIn: "15m",
-      subject: user.id,
-    });
+    const accessToken = await this.signAccessToken(user);
 
     const refreshToken = await this.jwt.signAsync(payload, {
       secret: process.env.JWT_REFRESH_SECRET!,
-      expiresIn: "7d",
+      expiresIn: '7d',
       subject: user.id,
     });
 
@@ -57,21 +79,31 @@ where: { email: email.trim().toLowerCase() },
     });
 
     return {
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        avatarUrl: user.avatarUrl,
-      },
+      user: sessionUser(user),
       accessToken,
       refreshToken,
     };
   }
 
-  async refresh(refreshToken: string) {
+  private signAccessToken(account: SessionAccount, mode?: unknown) {
+    const effectiveRole = workRole(account, mode);
+    return this.jwt.signAsync(
+      {
+        role: effectiveRole,
+        email: account.email,
+        ...(effectiveRole !== account.role ? { workMode: effectiveRole } : {}),
+      },
+      {
+        secret: process.env.JWT_ACCESS_SECRET!,
+        expiresIn: '15m',
+        subject: account.id,
+      },
+    );
+  }
+
+  async refresh(refreshToken: string, mode?: unknown) {
     if (!refreshToken) {
-      throw new UnauthorizedException("No refresh token");
+      throw new UnauthorizedException('No refresh token');
     }
 
     let payload: any;
@@ -81,44 +113,27 @@ where: { email: email.trim().toLowerCase() },
         secret: process.env.JWT_REFRESH_SECRET!,
       });
     } catch {
-      throw new UnauthorizedException("Invalid refresh token");
+      throw new UnauthorizedException('Invalid refresh token');
     }
 
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: {
-        id: true,
-        email: true,
-        role: true,
-        refreshToken: true,
-        isActive: true,
-      },
+      select: { ...sessionUserSelect, refreshToken: true },
     });
 
     if (!user || !user.isActive || !user.refreshToken) {
-      throw new UnauthorizedException("No session");
+      throw new UnauthorizedException('No session');
     }
 
     const isValid = await argon2.verify(user.refreshToken, refreshToken);
 
     if (!isValid) {
-      throw new UnauthorizedException("Invalid refresh token");
+      throw new UnauthorizedException('Invalid refresh token');
     }
 
-    const newAccessToken = await this.jwt.signAsync(
-      {
-        role: user.role,
-        email: user.email,
-      },
-      {
-        secret: process.env.JWT_ACCESS_SECRET!,
-        expiresIn: "15m",
-        subject: user.id,
-      },
-    );
-
     return {
-      accessToken: newAccessToken,
+      accessToken: await this.signAccessToken(user, mode),
+      user: sessionUser(user, mode),
     };
   }
 }

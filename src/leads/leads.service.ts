@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { isSalesRepresentative } from "../common/sales-work-mode";
 import { AuditService } from "../audit/audit.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { Prisma } from "@prisma/client";
@@ -42,6 +43,7 @@ type SalesLite = {
   id: string;
   role: Role;
   isActive: boolean;
+  salesModeEnabled: boolean;
 };
 
 type BulkLeadLite = {
@@ -850,7 +852,7 @@ async sendToManager(user: ReqUser, leadId: string, managerId: string) {
     const sales = await this.withRetry<SalesLite | null>(() =>
       this.prisma.user.findUnique({
         where: { id: salesId },
-        select: { id: true, role: true, isActive: true },
+        select: { id: true, role: true, salesModeEnabled: true, isActive: true },
       }),
     );
 
@@ -858,7 +860,7 @@ async sendToManager(user: ReqUser, leadId: string, managerId: string) {
       throw new BadRequestException("Selected sales user not found or inactive");
     }
 
-    if (sales.role !== "SALES") {
+    if (!isSalesRepresentative(sales)) {
       throw new BadRequestException("Selected user is not a SALES rep");
     }
 

@@ -524,7 +524,7 @@ describe('sales ledger isolation', () => {
     expect(result.codes).toContain('UNKNOWN');
     expect(result.importedAt).toBe(snapshot.importedAt);
     expect(prisma.user.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { role: 'SALES', isActive: true } }),
+      expect.objectContaining({ where: { isActive: true, OR: [{ role: 'SALES' }, { role: 'CALLCENTER', salesModeEnabled: true }] } }),
     );
   });
   it('rejects other roles even if called outside the HTTP guard', async () => {
@@ -543,7 +543,7 @@ describe('sales ledger isolation', () => {
       const all = await ledger.list(actor, { scope: 'all', currency: 'GBP' });
       expect(all.canAssignFollowup).toBe(true);
       expect(all.followupAssignees).toEqual(choices);
-      expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { role: 'SALES', isActive: true } }));
+      expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { isActive: true, OR: [{ role: 'SALES' }, { role: 'CALLCENTER', salesModeEnabled: true }] } }));
       expect(all.total).toBe(6); // Includes unmapped and mixed-owner records.
       expect(all.filterOptions.representatives.map((row) => row.value)).toEqual(
         expect.arrayContaining(['BOB', 'SABINA', 'UNKNOWN']),

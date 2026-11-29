@@ -18,6 +18,7 @@ import { JwtAuthGuard } from "../common/jwt-auth.guard";
 import { RolesGuard } from "../common/roles.guard";
 import { Roles } from "../common/roles.decorator";
 import { ROLES, type Role } from "../common/types";
+import { salesRepresentativeWhere } from "../common/sales-work-mode";
 
 type CreateUserDto = {
   name: string;
@@ -36,6 +37,7 @@ type UpdateUserDto = {
   managerId?: string | null;
   isActive?: boolean;
   entryAgencyId?: string | null;
+  salesModeEnabled?: boolean;
 };
 
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -77,7 +79,8 @@ export class UsersController {
     const where: any = {};
 
     if (all !== "true") where.isActive = true;
-    if (role) where.role = role;
+    if (role === "SALES") Object.assign(where, salesRepresentativeWhere);
+    else if (role) where.role = role;
 
     return this.prisma.user.findMany({
       where,
@@ -86,6 +89,7 @@ export class UsersController {
         name: true,
         email: true,
         role: true,
+        salesModeEnabled: true,
         managerId: true,
         entryAgencyId: true,
         entryAgency: { select: { id: true, name: true } },
@@ -108,6 +112,7 @@ export class UsersController {
         name: true,
         email: true,
         role: true,
+        salesModeEnabled: true,
         managerId: true,
         entryAgencyId: true,
         entryAgency: { select: { id: true, name: true } },
@@ -196,9 +201,20 @@ export class UsersController {
   async update(@Param("id") id: string, @Body() body: UpdateUserDto) {
     const data: any = {};
 
-    const current = await this.prisma.user.findUnique({ where: { id }, select: { role: true, entryAgencyId: true } });
+    const current = await this.prisma.user.findUnique({ where: { id }, select: { role: true, entryAgencyId: true, salesModeEnabled: true } });
     if (!current) throw new BadRequestException('User not found');
     const nextRole = this.normalizeRole(body.role) || current.role;
+    if (body.salesModeEnabled !== undefined) {
+      if (typeof body.salesModeEnabled !== "boolean") {
+        throw new BadRequestException("Invalid sales mode setting");
+      }
+      if (body.salesModeEnabled && nextRole !== "CALLCENTER") {
+        throw new BadRequestException("Sales mode can only be enabled for call center accounts");
+      }
+      data.salesModeEnabled = body.salesModeEnabled;
+    } else if (nextRole !== "CALLCENTER" && current.salesModeEnabled) {
+      data.salesModeEnabled = false;
+    }
     data.entryAgencyId = await this.validateEntryAgency(nextRole, 'entryAgencyId' in body ? body.entryAgencyId : current.entryAgencyId);
 
     if (typeof body.name === "string") data.name = body.name.trim();
@@ -249,6 +265,7 @@ export class UsersController {
         email: true,
         role: true,
         managerId: true,
+        salesModeEnabled: true,
         isActive: true,
         avatarUrl: true,
         createdAt: true,

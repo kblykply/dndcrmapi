@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { isSalesRepresentative } from '../common/sales-work-mode';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
   PROJECT_TYPES,
@@ -268,13 +269,13 @@ export class CustomersService {
 
     const owner = await this.prisma.user.findUnique({
       where: { id },
-      select: { id: true, role: true, isActive: true },
+      select: { id: true, role: true, salesModeEnabled: true, isActive: true },
     });
 
     if (
       !owner ||
       !owner.isActive ||
-      !['SALES', 'MANAGER', 'ADMIN'].includes(owner.role)
+      (!isSalesRepresentative(owner) && !['MANAGER', 'ADMIN'].includes(owner.role))
     ) {
       throw new BadRequestException(
         'Selected owner must be an active SALES, MANAGER or ADMIN user',

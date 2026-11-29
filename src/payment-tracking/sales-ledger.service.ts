@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { isSalesRepresentative, salesRepresentativeWhere } from '../common/sales-work-mode';
 import type { Prisma } from '@prisma/client';
 import { PaymentTrackingSourceService } from './payment-tracking-source.service';
 import { PaymentTrackingStoreService } from './payment-tracking-store.service';
@@ -72,12 +73,12 @@ export class SalesLedgerService {
   private async followupAssignments() {
     const rows: Prisma.SalesLedgerAssignmentGetPayload<{
       include: {
-        user: { select: { id: true; name: true; role: true; isActive: true } };
+        user: { select: { id: true; name: true; role: true; salesModeEnabled: true; isActive: true } };
         changedBy: { select: { name: true } };
       };
     }>[] = await this.prisma.salesLedgerAssignment.findMany({
       include: {
-        user: { select: { id: true, name: true, role: true, isActive: true } },
+        user: { select: { id: true, name: true, role: true, salesModeEnabled: true, isActive: true } },
         changedBy: { select: { name: true } },
       },
     });
@@ -85,13 +86,13 @@ export class SalesLedgerService {
     return rows.map((row) => ({
       ...row,
       userId:
-        row.user?.isActive && row.user.role === 'SALES' ? row.userId : null,
+        row.user?.isActive && isSalesRepresentative(row.user) ? row.userId : null,
     }));
   }
   private async followupOptions(actor: PaymentActor) {
     if (!['ADMIN', 'MANAGER'].includes(actor.role)) return [];
     return this.prisma.user.findMany({
-      where: { role: 'SALES', isActive: true },
+      where: { ...salesRepresentativeWhere, isActive: true },
       select: { id: true, name: true, role: true },
       orderBy: { name: 'asc' },
     });
@@ -230,9 +231,9 @@ export class SalesLedgerService {
       if (userId !== null) {
         const user = await tx.user.findUnique({
           where: { id: userId },
-          select: { role: true, isActive: true },
+          select: { role: true, salesModeEnabled: true, isActive: true },
         });
-        if (!user?.isActive || user.role !== 'SALES')
+        if (!user?.isActive || !isSalesRepresentative(user))
           throw new BadRequestException('Aktif bir satışçı seçin.');
       }
       const previous = await tx.salesLedgerAssignment.findUnique({
@@ -279,7 +280,7 @@ export class SalesLedgerService {
     const [snapshot, users, mappings, assignments] = await Promise.all([
       this.source.snapshot(),
       this.prisma.user.findMany({
-        where: { role: 'SALES', isActive: true },
+        where: { ...salesRepresentativeWhere, isActive: true },
         select: { id: true, name: true, email: true },
         orderBy: { name: 'asc' },
       }),
@@ -341,7 +342,7 @@ export class SalesLedgerService {
     if (typeof userId !== 'string' || !userId)
       throw new BadRequestException('Satışçı seçin.');
     const user = await this.prisma.user.findFirst({
-      where: { id: userId, role: 'SALES', isActive: true },
+      where: { id: userId, ...salesRepresentativeWhere, isActive: true },
       select: { id: true },
     });
     if (!user) throw new BadRequestException('Aktif bir satışçı seçin.');

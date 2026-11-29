@@ -15,6 +15,7 @@ import {
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { workRole } from '../common/sales-work-mode';
 import { NotificationsGateway } from '../notifications/notifications.gateway';
 import {
   ArchiveDto,
@@ -121,11 +122,11 @@ export class TasksService {
       throw new ForbiddenException('Read-only preview account');
     const actor = await tx.user.findUnique({
       where: { id: user.id },
-      select: { ...person, role: true },
+      select: { ...person, role: true, salesModeEnabled: true },
     });
     if (!actor?.isActive || actor.role === 'PREVIEW')
       throw new ForbiddenException('An active account is required');
-    return actor;
+    return { ...actor, role: workRole(actor, user.role) };
   }
   private projectWhere(actor: WorkUser): Prisma.WorkProjectWhereInput {
     if (actor.role === 'CALLCENTER') return { tasks: { some: { assignedToId: actor.id } } };

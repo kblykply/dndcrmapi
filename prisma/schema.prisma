@@ -88,6 +88,7 @@ model User {
   role         Role
   passwordHash String
   isActive     Boolean @default(true)
+  salesModeEnabled Boolean @default(false)
 
   salesLedgerRepresentatives SalesLedgerRepresentative[]
   salesLedgerFollowups SalesLedgerAssignment[] @relation("SalesLedgerFollowup")
