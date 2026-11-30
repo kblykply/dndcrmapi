@@ -208,7 +208,6 @@ export class SalesLedgerService {
       throw new NotFoundException(
         'Cari bulunamadı veya bu cariye erişiminiz yok.',
       );
-    assertCustomerCommunicationAllowed(item);
     const key = salesLedgerAccountKey(item.identity);
     if (!key)
       throw new BadRequestException(

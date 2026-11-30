@@ -38,7 +38,7 @@ export function assertCustomerCommunicationAllowed(item: Pick<PaymentSourceCase,
     code: item.unallocatedCredit?.status === 'blocked'
       ? 'PAYMENT_UNALLOCATED_CREDIT' : 'PAYMENT_CLOSURE_CHECK_UNAVAILABLE',
     message: item.unallocatedCredit?.status === 'blocked'
-      ? 'Lütfen bu müşteri carisi hakkında Tanem Hanım ile görüşün. Caride henüz kapatılmamış hesaplar vardır. Kontrol tamamlanıp Logo verileri güncellenene kadar bu müşteriye borç bildirimi gönderemez veya bu cari üzerinde herhangi bir işlem yapamazsınız.'
-      : 'Kapatma kontrolü doğrulanamadı. Logo verileri güncellenene kadar bu cari üzerinde işlem yapılamaz.',
+      ? 'Caride kapatılmamış hareket var. Tanem Hanım ile görüşün. Kontrol tamamlanıp Logo verileri güncellenene kadar borç bildirimi, ekstre ve cari takip işlemleri kapalıdır.'
+      : 'Kapatma kontrolü doğrulanamadı. Logo verileri güncellenene kadar borç bildirimi, ekstre ve cari takip işlemleri kapalıdır.',
   });
 }

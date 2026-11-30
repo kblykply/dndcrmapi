@@ -397,16 +397,18 @@ describe('sales ledger isolation', () => {
     expect(prisma.salesLedgerRepresentative.findMany).toHaveBeenCalled();
     expect(result.canAssignFollowup).toBe(true);
   });
-  it.each(['blocked', 'unavailable', 'missing'])('prevents manager assignment when closure status is %s', async (status) => {
-    const { ledger, src, transaction } = assignmentService();
+  it.each(['blocked', 'unavailable', 'missing'])('allows CRM follow-up assignment when closure status is %s', async (status) => {
+    const { ledger, src, tx } = assignmentService();
     const data = source();
     data.cases[4].unallocatedCredit = status === 'missing' ? undefined : {
       status: status as 'blocked' | 'unavailable', recordCount: status === 'blocked' ? 2 : null,
     };
     src.snapshot.mockResolvedValue(data);
-    await expect(ledger.assignFollowup({ id: 'manager', role: 'MANAGER' }, data.cases[4].key,
-      { userId: 'bob', expectedVersion: 0 })).rejects.toBeInstanceOf(ConflictException);
-    expect(transaction).not.toHaveBeenCalled();
+    const actor = { id: 'manager', role: 'MANAGER' } as const;
+    await expect(ledger.assignFollowup(actor, data.cases[4].key,
+      { userId: 'bob', expectedVersion: 0 })).resolves.toMatchObject({ canAssignFollowup: true });
+    expect(tx.salesLedgerAssignment.upsert).toHaveBeenCalledTimes(1);
+    await expect(ledger.statement(actor, data.cases[4].key)).rejects.toBeInstanceOf(ConflictException);
     expect(src.snapshot).toHaveBeenCalledWith(true);
   });
   it('allows unassignment with version checking and retains an audit record', async () => {
