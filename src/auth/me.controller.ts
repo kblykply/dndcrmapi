@@ -22,6 +22,7 @@ export class MeController {
         name: true,
         role: true,
         salesModeEnabled: true,
+        financeReportsEnabled: true,
         avatarUrl: true, // ✅ include avatar
       },
     });

@@ -33,6 +33,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         id: true,
         role: true,
         salesModeEnabled: true,
+        financeReportsEnabled: true,
         email: true,
         isActive: true,
       },
@@ -43,6 +44,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       id: user.id,
       role: workRole(user, payload.workMode),
       email: user.email,
+      ...(user.role === 'MANAGER' && user.financeReportsEnabled === true
+        ? { financeReportsEnabled: true }
+        : {}),
     };
   }
 }

@@ -1,13 +1,17 @@
-import { Controller, Get, Header, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, Param, Query, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../common/jwt-auth.guard';
-import { PaymentTrackingGuard } from './payment-tracking.guard';
+import { FinanceReportsGuard } from './payment-tracking.guard';
 import { PaymentTrackingSourceService } from './payment-tracking-source.service';
+import { PaymentTrackingService } from './payment-tracking.service';
 import { buildInstallmentTable } from './payment-installment-table';
 
 @Controller('payment-installment-table')
-@UseGuards(JwtAuthGuard, PaymentTrackingGuard)
+@UseGuards(JwtAuthGuard, FinanceReportsGuard)
 export class PaymentInstallmentTableController {
-  constructor(private readonly source: PaymentTrackingSourceService) {}
+  constructor(
+    private readonly source: PaymentTrackingSourceService,
+    private readonly payments: PaymentTrackingService,
+  ) {}
   @Get()
   @Header('Cache-Control', 'private, no-store')
   async list(@Query() query: Record<string, unknown> = {}) {
@@ -24,5 +28,11 @@ export class PaymentInstallmentTableController {
       query,
       { allRows: true },
     );
+  }
+
+  @Get('cases/:key/statement')
+  @Header('Cache-Control', 'private, no-store')
+  statement(@Param('key') key: string) {
+    return this.payments.collectionStatement(key);
   }
 }

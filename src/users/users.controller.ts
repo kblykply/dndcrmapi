@@ -38,6 +38,7 @@ type UpdateUserDto = {
   isActive?: boolean;
   entryAgencyId?: string | null;
   salesModeEnabled?: boolean;
+  financeReportsEnabled?: boolean;
 };
 
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -113,6 +114,7 @@ export class UsersController {
         email: true,
         role: true,
         salesModeEnabled: true,
+        financeReportsEnabled: true,
         managerId: true,
         entryAgencyId: true,
         entryAgency: { select: { id: true, name: true } },
@@ -201,7 +203,10 @@ export class UsersController {
   async update(@Param("id") id: string, @Body() body: UpdateUserDto) {
     const data: any = {};
 
-    const current = await this.prisma.user.findUnique({ where: { id }, select: { role: true, entryAgencyId: true, salesModeEnabled: true } });
+    const current = await this.prisma.user.findUnique({
+      where: { id },
+      select: { role: true, entryAgencyId: true, salesModeEnabled: true, financeReportsEnabled: true },
+    });
     if (!current) throw new BadRequestException('User not found');
     const nextRole = this.normalizeRole(body.role) || current.role;
     if (body.salesModeEnabled !== undefined) {
@@ -214,6 +219,17 @@ export class UsersController {
       data.salesModeEnabled = body.salesModeEnabled;
     } else if (nextRole !== "CALLCENTER" && current.salesModeEnabled) {
       data.salesModeEnabled = false;
+    }
+    if (body.financeReportsEnabled !== undefined) {
+      if (typeof body.financeReportsEnabled !== "boolean") {
+        throw new BadRequestException("Invalid finance report access setting");
+      }
+      if (body.financeReportsEnabled && nextRole !== "MANAGER") {
+        throw new BadRequestException("Finance report access can be enabled for sales managers");
+      }
+      data.financeReportsEnabled = body.financeReportsEnabled;
+    } else if (nextRole !== "MANAGER" && current.financeReportsEnabled) {
+      data.financeReportsEnabled = false;
     }
     data.entryAgencyId = await this.validateEntryAgency(nextRole, 'entryAgencyId' in body ? body.entryAgencyId : current.entryAgencyId);
 
@@ -266,6 +282,7 @@ export class UsersController {
         role: true,
         managerId: true,
         salesModeEnabled: true,
+        financeReportsEnabled: true,
         isActive: true,
         avatarUrl: true,
         createdAt: true,

@@ -985,18 +985,45 @@ export class PaymentTrackingService {
     return detail;
   }
 
+  async collectionStatement(key: string) {
+    this.key(key);
+    const snapshot = await this.source.snapshot();
+    const current = snapshot.cases.find((item) => item.key === key);
+    if (!current)
+      throw new NotFoundException({ code: 'PAYMENT_SOURCE_NOT_FOUND', message: 'Dosya güncel kaynakta bulunamadı.' });
+    const cases = this.portfolioCases(snapshot, current);
+    const { cases: _cases, ...source } = snapshot;
+    const { identity, customerName, unitName, unallocatedCredit } = current;
+    return {
+      source,
+      item: { key, identity, customerName, unitName, unallocatedCredit },
+      portfolio: { installments: this.portfolioInstallments(cases) },
+    };
+  }
+
+  private portfolioCases(snapshot: PaymentSourceSnapshot, item: PaymentSourceCase) {
+    const identity = portfolioIdentity(item);
+    return identity === null
+      ? [item]
+      : snapshot.cases.filter((other) => portfolioIdentity(other) === identity);
+  }
+
+  private portfolioInstallments(cases: PaymentSourceCase[]) {
+    return cases.flatMap((entry) =>
+      entry.installments.map((installment) => ({
+        ...installment,
+        caseKey: entry.key,
+        currency: entry.identity.currency,
+      })),
+    );
+  }
+
   async describe(
     snapshot: PaymentSourceSnapshot,
     item: PaymentSourceCase,
     forceFresh = false,
   ): Promise<PaymentTrackingDetail> {
-    const identity = portfolioIdentity(item);
-    const cases =
-      identity === null
-        ? [item]
-        : snapshot.cases.filter(
-            (other) => portfolioIdentity(other) === identity,
-          );
+    const cases = this.portfolioCases(snapshot, item);
     const [workflowRead, contactRead] = await Promise.allSettled([
       this.detailWorkflow(
         item.key,
@@ -1037,13 +1064,7 @@ export class PaymentTrackingService {
             groups.get(entry.key) ?? 'UNKNOWN',
           ),
         ),
-        installments: cases.flatMap((entry) =>
-          entry.installments.map((installment) => ({
-            ...installment,
-            caseKey: entry.key,
-            currency: entry.identity.currency,
-          })),
-        ),
+        installments: this.portfolioInstallments(cases),
       },
       history: history.items,
       historyHasMore: history.hasMore,

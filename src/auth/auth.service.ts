@@ -10,6 +10,7 @@ const sessionUserSelect = {
   name: true,
   role: true,
   salesModeEnabled: true,
+  financeReportsEnabled: true,
   avatarUrl: true,
   isActive: true,
 } as const;
@@ -20,6 +21,7 @@ type SessionAccount = {
   name: string;
   role: string;
   salesModeEnabled: boolean;
+  financeReportsEnabled?: boolean;
   avatarUrl: string | null;
 };
 
@@ -30,6 +32,7 @@ export function sessionUser(account: SessionAccount, mode?: unknown) {
     name: account.name,
     role: workRole(account, mode),
     salesModeEnabled: hasSalesWorkMode(account),
+    financeReportsEnabled: account.role === 'MANAGER' && account.financeReportsEnabled === true,
     avatarUrl: account.avatarUrl,
   };
 }

@@ -20,7 +20,7 @@ import {
   parseCollectionReportQuery,
   PaymentCollectionReportService,
 } from './payment-collection-report.service';
-import { PaymentTrackingGuard } from './payment-tracking.guard';
+import { FinanceReportsGuard, PaymentTrackingGuard } from './payment-tracking.guard';
 import {
   paymentTrackingCaseKey,
   PaymentTrackingSourceService,
@@ -2248,7 +2248,7 @@ describe('Collection report validation and API boundary', () => {
     ).toBe('payment-collection-report');
     expect(
       Reflect.getMetadata(GUARDS_METADATA, PaymentCollectionReportController),
-    ).toEqual([JwtAuthGuard, PaymentTrackingGuard]);
+    ).toEqual([JwtAuthGuard, FinanceReportsGuard]);
     // eslint-disable-next-line @typescript-eslint/unbound-method -- Read decorator metadata without invoking the method.
     expect(Reflect.getMetadata(METHOD_METADATA, controller.report)).toBe(
       RequestMethod.GET,
@@ -2260,16 +2260,23 @@ describe('Collection report validation and API boundary', () => {
   });
 
   it('permits real admin/accounting users and rejects preview or other roles', () => {
-    const guard = new PaymentTrackingGuard();
+    const guard = new FinanceReportsGuard();
     const context = (user: unknown) =>
       ({
         switchToHttp: () => ({ getRequest: () => ({ user }) }),
       }) as unknown as ExecutionContext;
     expect(guard.canActivate(context({ role: 'ADMIN' }))).toBe(true);
     expect(guard.canActivate(context({ role: 'ACCOUNTING' }))).toBe(true);
+    const permittedManager = { role: 'MANAGER', financeReportsEnabled: true };
+    expect(guard.canActivate(context(permittedManager))).toBe(true);
+    expect(() => new PaymentTrackingGuard().canActivate(context(permittedManager))).toThrow(ForbiddenException);
     for (const user of [
       { role: 'PREVIEW' },
+      { role: 'MANAGER' },
+      { ...permittedManager, isPreview: true },
+      { ...permittedManager, originalRole: 'PREVIEW' },
       { role: 'SALES' },
+      { role: 'SALES', financeReportsEnabled: true },
       { role: 'ADMIN', originalRole: 'PREVIEW' },
       { role: 'ACCOUNTING', isPreview: true },
     ])
