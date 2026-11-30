@@ -56,6 +56,15 @@ function text(value: unknown, name: string, max = 200): string {
     return invalid(`${name} alanı geçersiz veya çok uzun.`);
   return value;
 }
+function paymentSearchText(value: string) {
+  return value
+    .toLocaleLowerCase('tr')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .replace(/ı/g, 'i')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
 function option(
   value: unknown,
   name: string,
@@ -606,6 +615,8 @@ export function paymentList(
     (field) =>
       query[`${field}Min`] !== undefined || query[`${field}Max`] !== undefined,
   );
+  const search = paymentSearchText(query.q);
+  const compactSearch = search.replaceAll(' ', '');
   const base = currencyRows.filter((row) => {
     if (query.projectGroup && row.projectGroup !== query.projectGroup)
       return false;
@@ -703,20 +714,28 @@ export function paymentList(
     )
       return false;
     if (query.q) {
-      const haystack = [
+      const unitCode = row.identity.unitCode;
+      const projectUnit = row.projectGroup !== 'UNKNOWN' && unitCode
+        ? `${PROJECT_LABELS[row.projectGroup]} ${unitCode.replace(/^[^-]+-/, '')}`
+        : '';
+      const values = [
         row.identity.customerCode,
-        row.identity.unitCode,
+        unitCode,
         ...row.customerNames,
         ...row.unitNames,
         ...row.authorization.codes,
         ...row.representatives,
         ...row.brokers,
         ...row.projects.flatMap((project) => [project.code, project.name]),
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLocaleLowerCase('tr');
-      if (!haystack.includes(query.q)) return false;
+        projectUnit,
+      ].filter((value): value is string => !!value);
+      const standard = values.map(paymentSearchText);
+      if (!(
+        values.join(' ').toLocaleLowerCase('tr').includes(query.q) ||
+        (search && standard.join(' ').includes(search)) ||
+        (compactSearch.length > 1 && standard.some((value) =>
+          value.replaceAll(' ', '').includes(compactSearch)))
+      )) return false;
     }
     return true;
   });

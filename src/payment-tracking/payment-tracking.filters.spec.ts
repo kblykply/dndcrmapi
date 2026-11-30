@@ -623,6 +623,21 @@ describe('Payment tracking expanded filters keep full source case accounting', (
     }
   });
 
+  it('matches the unit code and project name across spacing and punctuation variants', () => {
+    const lagoon = item(1, {
+      unitName: 'LAGON VERDE A 28',
+      unitNames: ['LAGON VERDE A 28'],
+      projects: [{ code: 'LV-A28', name: 'LAGON VERDE A 28' }],
+    }, { unitCode: 'LV-A28', currency: 'EUR' });
+    const cases = [lagoon, item(2, {}, { unitCode: 'LJ-A28', currency: 'GBP' })];
+    for (const q of ['lv a28', 'LV-A28', 'lv a 28', 'LVA28', 'Lagoon Verde A28', 'Lagon Verde A 28']) {
+      expect(keys(list(cases, { q, currency: '__ALL__' }))).toEqual(['C-1']);
+    }
+    expect(keys(list(cases, { q: 'lv a28', currency: 'EUR' }))).toEqual(['C-1']);
+    expect(list(cases, { q: 'lv a28', currency: 'GBP' }).total).toBe(0);
+    expect(list(cases, { q: 'lv a29', currency: '__ALL__' }).total).toBe(0);
+  });
+
   it('keeps blank, mixed, multiple and unmatched authorization states distinct', () => {
     const cases = [
       item(1),
