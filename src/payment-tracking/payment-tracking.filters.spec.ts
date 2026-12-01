@@ -1529,4 +1529,24 @@ describe('Payment tracking range validation and sorting', () => {
       ).rows.map((row) => row.trackingOverdueDays),
     ).toEqual([1, 28]);
   });
+
+  it('puts deferred files after the current follow-up queue in the main list', () => {
+    const deferred = item(1, { overdueDays: 90, overdueAmount: 80 });
+    const overdue = item(2, { overdueDays: 28 });
+    const today = item(3, { oldestDueDate: asOf, overdueDays: 0 });
+    const upcoming = item(4, { oldestDueDate: '2026-10-03', overdueDays: 0 });
+    const cases = [deferred, today, upcoming, overdue];
+    const states = [state(deferred, { trackingDate: '2026-10-10' })];
+    const tracking = list(cases, { sortBy: 'trackingOverdueDays', sortDir: 'desc' }, states);
+    expect(tracking.rows.map((row) => row.key)).toEqual([
+      overdue.key, today.key, upcoming.key, deferred.key,
+    ]);
+    expect(tracking.rows.at(-1)).toMatchObject({
+      trackingStatus: 'deferred',
+      overdueDays: 90,
+      overdueAmount: 80,
+    });
+    const source = list(cases, { sortBy: 'overdueDays', sortDir: 'desc' }, states);
+    expect(source.rows[0].key).toBe(deferred.key);
+  });
 });

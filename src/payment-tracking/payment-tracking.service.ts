@@ -405,6 +405,10 @@ function sumKnown(
 function isActionable(row: PaymentTrackingRow) {
   return row.trackingStatus === 'overdue' || row.trackingStatus === 'today';
 }
+function followupOrder(row: PaymentTrackingRow) {
+  if (isActionable(row)) return 0;
+  return row.trackingStatus === 'deferred' ? 2 : 1;
+}
 function summarizeRows(
   rows: PaymentTrackingRow[],
   includeMoney = true,
@@ -747,9 +751,17 @@ export function paymentList(
     if (query.scope === 'open') return (row.outstanding ?? 0) > 0;
     return row.trackingStatus === query.scope;
   });
+  const prioritizeFollowup =
+    query.scope === 'all' &&
+    query.sortBy === 'trackingOverdueDays' &&
+    query.sortDir === 'desc';
   filtered.sort((a, b) => {
     if (query.scope === 'all' && a.fullyPaid !== b.fullyPaid)
       return a.fullyPaid ? 1 : -1;
+    if (prioritizeFollowup) {
+      const order = followupOrder(a) - followupOrder(b);
+      if (order !== 0) return order;
+    }
     // Monetary values from different currencies have no shared ordering.
     // Currency groups stay ascending even when amounts are sorted descending.
     if (
