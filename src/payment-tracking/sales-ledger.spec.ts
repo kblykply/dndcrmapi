@@ -273,6 +273,37 @@ describe('sales ledger isolation', () => {
     );
     return { ledger, prisma, payments, src, store };
   }
+  it('shows GÜL balances to their owner while keeping the existing follow-up scope', async () => {
+    const { ledger, prisma, payments, src } = service();
+    const data = source();
+    const gul = (index: number, reps: string[], code: string) => ({
+      ...item(index, reps),
+      invoiceOk: { status: 'matched' as const, values: ['GÜL'], hasBlank: false },
+      authorization: { status: 'matched' as const, codes: code ? [code] : [], hasBlank: !code },
+    });
+    const owned = gul(7, ['BOB'], 'ARAZİ');
+    const foreign = gul(8, ['SABINA'], 'ARAZİ');
+    const privateCase = gul(9, ['BOB'], 'PRIVATE');
+    const assigned = gul(10, [], '');
+    data.cases.push(owned, foreign, privateCase, assigned);
+    src.snapshot.mockResolvedValue(data);
+    prisma.salesLedgerAssignment.findMany.mockResolvedValue([{
+      key: salesLedgerAccountKey(assigned.identity), userId: bob.id,
+      user: { id: bob.id, name: 'Bob', role: 'SALES', isActive: true },
+      version: 1, updatedAt: new Date(),
+    }] as never);
+
+    const list = await ledger.list(bob, { scope: 'all', currency: 'GBP', invoiceOk: 'all' });
+    expect(list.rows.map((row) => row.key).sort()).toEqual([data.cases[0].key, owned.key, assigned.key].sort());
+    expect((await ledger.list(bob, { scope: 'all', currency: 'GBP', invoiceOk: 'value:DND' })).rows).toHaveLength(1);
+    const detail = await ledger.detail(bob, owned.key);
+    expect(detail).toMatchObject({ viewOnly: true, canAssignFollowup: false });
+    expect(payments.describe.mock.calls.at(-1)?.[0].cases.map((row) => row.key).sort()).toEqual([owned.key, assigned.key].sort());
+    await expect(ledger.detail(bob, foreign.key)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(ledger.detail(bob, privateCase.key)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(ledger.statement(bob, owned.key)).rejects.toBeInstanceOf(NotFoundException);
+    expect((await ledger.scoped(bob)).cases.some((row) => row.key === owned.key)).toBe(false);
+  });
   it('uses assignments for list, detail and export, and revokes them on the next request', async () => {
     const { ledger, prisma, payments } = service();
     const target = source().cases[4];

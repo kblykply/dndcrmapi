@@ -1,4 +1,5 @@
 import { assertCustomerCommunicationAllowed } from './payment-unallocated-credit';
+import { matchesInvoiceOk } from './payment-tracking-invoice-ok';
 import {
   BadRequestException,
   ConflictException,
@@ -34,7 +35,11 @@ export class SalesLedgerService {
     private readonly store: PaymentTrackingStoreService,
     private readonly payments: PaymentTrackingService,
   ) {}
-  async scoped(actor: PaymentActor, snapshot?: PaymentSourceSnapshot) {
+  async scoped(
+    actor: PaymentActor,
+    snapshot?: PaymentSourceSnapshot,
+    includeGulForViewing = false,
+  ) {
     if (!['SALES', 'ADMIN', 'MANAGER'].includes(actor.role))
       throw new ForbiddenException('Bu alan satışçı hesaplarına açıktır.');
     const [data, mappings, assignments] = await Promise.all([
@@ -51,6 +56,7 @@ export class SalesLedgerService {
       actor.role === 'SALES' ? actor.id : null,
       mappings,
       assignments,
+      includeGulForViewing,
     );
     const byKey = new Map(assignments.map((row) => [row.key, row]));
     return {
@@ -106,14 +112,15 @@ export class SalesLedgerService {
     const snapshot = await this.scoped(
       actor,
       await this.source.snapshot(parsed.refresh),
+      true,
     );
     const states = await this.store.getMany(
       snapshot.cases.map((item) => item.key),
     );
     const query = {
       ...raw,
-      invoiceOk: 'value:DND',
-      authorizationState: 'blank',
+      invoiceOk: parsed.invoiceOk,
+      authorizationState: 'all',
       authorizationCode: '',
     };
     const result = paymentList(
@@ -149,18 +156,28 @@ export class SalesLedgerService {
     };
   }
   async detail(actor: PaymentActor, key: string) {
-    const snapshot = await this.scoped(actor);
+    const snapshot = await this.scoped(actor, undefined, true);
     const item = snapshot.cases.find((item) => item.key === key);
     if (!item)
       throw new NotFoundException(
         'Cari bulunamadı veya bu cariye erişiminiz yok.',
       );
-    const result = await this.payments.describe(snapshot, item);
+    const viewOnly = matchesInvoiceOk(item, 'value:GÜL');
+    const invoiceOk = viewOnly ? 'value:GÜL' : 'value:DND';
+    const detailSnapshot = {
+      ...snapshot,
+      cases: snapshot.cases.filter((row) => matchesInvoiceOk(row, invoiceOk)),
+    };
+    const result = viewOnly
+      ? await this.payments.describe(detailSnapshot, item, false, { viewOnly })
+      : await this.payments.describe(detailSnapshot, item);
     return {
       ...result,
+      ...(viewOnly ? { viewOnly } : {}),
       assignees: [],
-      followupAssignees: await this.followupOptions(actor),
+      followupAssignees: viewOnly ? [] : await this.followupOptions(actor),
       canAssignFollowup:
+        !viewOnly &&
         ['ADMIN', 'MANAGER'].includes(actor.role) &&
         !!salesLedgerAccountKey(item.identity),
     };
@@ -301,6 +318,7 @@ export class SalesLedgerService {
         user.id,
         mappings,
         assignments,
+        true,
       );
       return {
         userId: user.id,

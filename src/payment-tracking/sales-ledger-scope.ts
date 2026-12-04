@@ -27,6 +27,7 @@ export function salesLedgerSnapshot(
   actorId: string | null,
   mappings: { code: string; userId: string }[],
   assignments: { key: string; userId: string | null }[] = [],
+  includeGulForViewing = false,
 ): PaymentSourceSnapshot {
   requireInvoiceOkSource(snapshot, 'value:DND');
   if (snapshot.authorizationSource.status !== 'available')
@@ -51,15 +52,19 @@ export function salesLedgerSnapshot(
     const codes = [
       ...new Set(item.representatives.map(normalizeSalesCode).filter(Boolean)),
     ];
+    const owned =
+      actorId === null ||
+      assigned.has(salesLedgerAccountKey(item.identity) ?? '') ||
+      (codes.length > 0 && codes.every((code) => owners.get(code) === actorId));
+    const authorization = item.authorization;
+    if (!owned || authorization.status !== 'matched') return false;
+    const blank = authorization.hasBlank && authorization.codes.length === 0;
+    if (matchesInvoiceOk(item, 'value:DND')) return blank;
     return (
-      (actorId === null ||
-        assigned.has(salesLedgerAccountKey(item.identity) ?? '') ||
-        (codes.length > 0 &&
-          codes.every((code) => owners.get(code) === actorId))) &&
-      matchesInvoiceOk(item, 'value:DND') &&
-      item.authorization.status === 'matched' &&
-      item.authorization.hasBlank &&
-      item.authorization.codes.length === 0
+      includeGulForViewing &&
+      matchesInvoiceOk(item, 'value:GÜL') &&
+      (blank ||
+        (authorization.codes.length === 1 && authorization.codes[0] === 'ARAZİ'))
     );
   });
   return {

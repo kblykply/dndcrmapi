@@ -24,6 +24,7 @@ import { PaymentTrackingSourceService } from './payment-tracking-source.service'
 import { PaymentTrackingStoreService } from './payment-tracking-store.service';
 import type {
   PaymentActor,
+  PaymentContact,
   PaymentKindFilter,
   PaymentProjectGroup,
   PaymentProjectGroupFilter,
@@ -1003,8 +1004,11 @@ export class PaymentTrackingService {
     key: string,
     portfolioKeys: string[],
     forceFresh: boolean,
+    viewOnly: boolean,
   ) {
     const states = await this.store.getMany(portfolioKeys);
+    if (viewOnly)
+      return { states, history: { items: [], hasMore: false }, assignees: [] };
     const history = await this.store.history(key);
     const assignees = await this.store.assignables(forceFresh);
     return { states, history, assignees };
@@ -1053,6 +1057,7 @@ export class PaymentTrackingService {
     snapshot: PaymentSourceSnapshot,
     item: PaymentSourceCase,
     forceFresh = false,
+    { viewOnly = false }: { viewOnly?: boolean } = {},
   ): Promise<PaymentTrackingDetail> {
     const cases = this.portfolioCases(snapshot, item);
     const [workflowRead, contactRead] = await Promise.allSettled([
@@ -1060,10 +1065,18 @@ export class PaymentTrackingService {
         item.key,
         cases.map((entry) => entry.key),
         forceFresh,
+        viewOnly,
       ),
-      this.source
-        .contact(item.identity.customerCode)
-        .then((contact) => this.contacts.complete(contact, item.identity)),
+      viewOnly
+        ? Promise.resolve<PaymentContact>({
+            email: null,
+            phone: null,
+            source: null,
+            status: 'unavailable',
+          })
+        : this.source
+            .contact(item.identity.customerCode)
+            .then((contact) => this.contacts.complete(contact, item.identity)),
     ]);
     if (workflowRead.status === 'rejected') throw workflowRead.reason;
     if (contactRead.status === 'rejected') throw contactRead.reason;
